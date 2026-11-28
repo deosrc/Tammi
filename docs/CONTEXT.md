@@ -786,7 +786,7 @@ credentials (a git that would need a terminal prompt fails instead).
 checkout, a clone and when a worktree is added, so it can set up a new Workspace Worktree (copying a file that isn't
 committed, installing dependencies). They live in the repository's hooks folder, which isn't committed and is shared by
 all the repository's worktrees, so a hook added to a Local Repository runs in every workspace's worktree of it.
-- A Local Repository's tab (from the Repositories Tab) has a **Hooks** section in its side panel. It lists the hooks
+- A Local Repository's tab (from the Repositories Tab) has a **Hooks** section at the end of its side panel. It lists the hooks
   git would run, in alphabetical order, each with when git runs it, or a warning that git skips it because it isn't
   executable. `.sample` files and other files that aren't hooks are left out. Its + button offers the hooks it doesn't
   have yet, each with when git runs it.

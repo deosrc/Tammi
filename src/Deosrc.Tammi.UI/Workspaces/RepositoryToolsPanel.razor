@@ -15,7 +15,7 @@
 @inject NavigationManager Navigation
 
 @* The side panel of a git tab opened outside any workspace, laid out like the Workspace View's: the workspaces that use
-   the repository, its other worktrees and submodules, its local hooks, and what it can be opened in. *@
+   the repository, its other worktrees and submodules, what it can be opened in, and its local hooks. *@
 <SidePanel>
     <ChildContent>
         <SidePanelSection Title="Agents">
@@ -101,6 +101,41 @@
                 </ul>
             }
         </SidePanelSection>
+        <SidePanelSection Flush="true" Title="Tools" Count="@(_toolsLoaded ? _items.Count : null)">
+            @if (!_toolsLoaded)
+            {
+                <p class="placeholder">Finding tools…</p>
+            }
+            else if (_items.Count == 0)
+            {
+                <p class="placeholder">
+                    No tools to open the repository in. Add or enable them in
+                    <FluentLink Href="@AppRoutes.SettingsTools">Settings</FluentLink>.
+                </p>
+            }
+            else
+            {
+                @* Clicking a tool opens the repository in it, or, for a file tool with several files, offers them. The same
+                   menu opens from the ⋮ button and a right-click, as in a workspace. *@
+                <ul class="side-panel-list">
+                    @foreach (var item in _items)
+                    {
+                        <SidePanelListItem @key="item.Tool" Hint="@(item.Tool.Kind == ToolKind.File && item.DefaultEntry is { } only ? only.Path : item.Label)"
+                                           HasMenu="item.DefaultEntry is null" Pulse="PulseOf(item)"
+                                           OnClick="e => OnToolClicked(item, e)"
+                                           OnContextMenu="e => OpenToolMenu(item, e)"
+                                           OnMenu="e => OpenToolMenu(item, e)" MenuHint="@($"More ways to open with {item.Label}")">
+                            <Icon><ToolImageView Image="item.Entries[0].Image" Fallback="item.Tool.Icon.Generic" /></Icon>
+                            <ChildContent>@item.Label</ChildContent>
+                        </SidePanelListItem>
+                    }
+                </ul>
+            }
+            @if (_error is not null)
+            {
+                <p class="error"><CopyOnClick>@_error</CopyOnClick></p>
+            }
+        </SidePanelSection>
         <SidePanelSection Flush="true" Title="Hooks" Count="@(_hooksLoaded ? _hooks.Count : null)">
             <Actions>
                 <FluentButton Appearance="ButtonAppearance.Transparent" Size="ButtonSize.Small" IconOnly="true"
@@ -145,41 +180,6 @@
                     <p class="error"><CopyOnClick>@_hooksError</CopyOnClick></p>
                 }
             </ChildContent>
-        </SidePanelSection>
-        <SidePanelSection Flush="true" Title="Tools" Count="@(_toolsLoaded ? _items.Count : null)">
-            @if (!_toolsLoaded)
-            {
-                <p class="placeholder">Finding tools…</p>
-            }
-            else if (_items.Count == 0)
-            {
-                <p class="placeholder">
-                    No tools to open the repository in. Add or enable them in
-                    <FluentLink Href="@AppRoutes.SettingsTools">Settings</FluentLink>.
-                </p>
-            }
-            else
-            {
-                @* Clicking a tool opens the repository in it, or, for a file tool with several files, offers them. The same
-                   menu opens from the ⋮ button and a right-click, as in a workspace. *@
-                <ul class="side-panel-list">
-                    @foreach (var item in _items)
-                    {
-                        <SidePanelListItem @key="item.Tool" Hint="@(item.Tool.Kind == ToolKind.File && item.DefaultEntry is { } only ? only.Path : item.Label)"
-                                           HasMenu="item.DefaultEntry is null" Pulse="PulseOf(item)"
-                                           OnClick="e => OnToolClicked(item, e)"
-                                           OnContextMenu="e => OpenToolMenu(item, e)"
-                                           OnMenu="e => OpenToolMenu(item, e)" MenuHint="@($"More ways to open with {item.Label}")">
-                            <Icon><ToolImageView Image="item.Entries[0].Image" Fallback="item.Tool.Icon.Generic" /></Icon>
-                            <ChildContent>@item.Label</ChildContent>
-                        </SidePanelListItem>
-                    }
-                </ul>
-            }
-            @if (_error is not null)
-            {
-                <p class="error"><CopyOnClick>@_error</CopyOnClick></p>
-            }
         </SidePanelSection>
     </ChildContent>
 </SidePanel>
