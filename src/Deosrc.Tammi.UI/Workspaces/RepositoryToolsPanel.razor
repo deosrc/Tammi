@@ -136,7 +136,7 @@
                 <p class="error"><CopyOnClick>@_error</CopyOnClick></p>
             }
         </SidePanelSection>
-        <SidePanelSection Flush="true" Title="Hooks" Count="@(_hooksLoaded ? _hooks.Count : null)">
+        <SidePanelSection Flush="true" Title="Hooks" @bind-Expanded="_hooksExpanded" Count="@(_hooksLoaded ? _hooks.Count : null)">
             <Actions>
                 <FluentButton Appearance="ButtonAppearance.Transparent" Size="ButtonSize.Small" IconOnly="true"
                               Disabled="@(_hooksFolder is null)" IconStart="@(new Icons.Regular.Size16.Add())"
@@ -246,6 +246,9 @@
     private GitHooksFolder? _hooksFolder;
     private IReadOnlyList<GitHook> _hooks = [];
     private bool _hooksLoaded;
+
+    // Hooks are seldom changed, so the section starts collapsed.
+    private bool _hooksExpanded;
     private string? _hooksError;
     private int _hookUpdates;
     private IReadOnlyList<AgentDefinition> AgentDefinitions => SettingsStore.Current.Agents.Definitions;
