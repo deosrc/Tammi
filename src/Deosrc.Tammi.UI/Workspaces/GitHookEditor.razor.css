@@ -1,0 +1,74 @@
+.git-hook-editor {
+    display: flex;
+    flex-direction: column;
+    height: 100%;
+    min-height: 0;
+}
+
+.git-hook-toolbar {
+    display: flex;
+    flex: none;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--spacingHorizontalM);
+    padding: var(--spacingVerticalXS) var(--spacingHorizontalM);
+    border-bottom: 1px solid var(--colorNeutralStroke2);
+}
+
+.git-hook-heading {
+    display: flex;
+    min-width: 0;
+    align-items: baseline;
+    gap: var(--spacingHorizontalS);
+}
+
+.git-hook-name {
+    font-family: var(--fontFamilyMonospace);
+    font-weight: var(--fontWeightSemibold);
+}
+
+.git-hook-description,
+.git-hook-help {
+    overflow: hidden;
+    color: var(--colorNeutralForeground3);
+    font-size: var(--fontSizeBase200);
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.git-hook-actions {
+    display: flex;
+    flex: none;
+    gap: var(--spacingHorizontalXS);
+}
+
+.git-hook-details {
+    display: flex;
+    flex: none;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--spacingHorizontalS);
+    padding: var(--spacingVerticalS) var(--spacingHorizontalM) 0;
+    font-size: var(--fontSizeBase200);
+}
+
+.git-hook-script {
+    flex: 1;
+    min-height: 0;
+    margin: var(--spacingVerticalS) var(--spacingHorizontalM) var(--spacingVerticalM);
+    padding: var(--spacingVerticalS) var(--spacingHorizontalS);
+    resize: none;
+    border: 1px solid var(--colorNeutralStroke1);
+    border-radius: var(--borderRadiusMedium);
+    background: var(--colorNeutralBackground1);
+    color: var(--colorNeutralForeground1);
+    font-family: var(--fontFamilyMonospace);
+    font-size: var(--fontSizeBase300);
+    line-height: var(--lineHeightBase300);
+    tab-size: 4;
+}
+
+.git-hook-script:focus {
+    outline: none;
+    border-color: var(--colorBrandStroke1);
+}

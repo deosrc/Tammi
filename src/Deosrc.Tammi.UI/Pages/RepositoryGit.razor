@@ -8,6 +8,7 @@
 @inject WorkspaceGitGraphs GitGraphs
 @inject WorkspaceTerminals Terminals
 @inject WorkspaceAgents Agents
+@inject GitHookTabs HookTabs
 @inject ISettingsStore SettingsStore
 @inject WorkspaceViewState ViewState
 @inject WorkspaceTabsKeeper TabsKeeper
@@ -15,10 +16,11 @@
 
 @* A Local Repository's primary tab, opened from the Repositories page without a workspace. Like a workspace's, it has
    secondary tabs: the repository's own git graph, which is always there and can't be closed, then the graphs of its
-   submodules and other worktrees, its terminals and its agents, which are opened from the side panel or the + menu. *@
+   submodules and other worktrees, its hook editors, its terminals and its agents, which are opened from the side panel
+   or the + menu. *@
 <div class="repository-git">
     <RepositoryToolsPanel RepositoryPath="@_path" Shown="_shown" OnShowAgent="ShowTab" OnStartAgent="StartAgentAsync" OnOpenGit="OpenGit"
-                          OnOpenTerminal="StartTerminal" />
+                          OnShowHook="ShowTab" OnOpenTerminal="StartTerminal" />
     <div class="workspace-main">
         @* The repository's own git graph is always the first tab, and the last opens the New menu. The tabs between
            them can be moved. *@
@@ -40,6 +42,10 @@
         else if (_shown is WorkspaceGitGraph shownGraph)
         {
             <GitGraphView @key="shownGraph" Graph="shownGraph" />
+        }
+        else if (_shown is GitHookTab shownHook)
+        {
+            <GitHookEditor @key="shownHook" Tab="shownHook" />
         }
     </div>
 </div>
@@ -69,6 +75,7 @@
         GitGraphs.Changed += OnTabsChanged;
         Terminals.Changed += OnTabsChanged;
         Agents.Changed += OnTabsChanged;
+        HookTabs.Changed += OnTabsChanged;
     }
 
     protected override void OnParametersSet()
@@ -115,6 +122,7 @@
         GitGraphs.Changed -= OnTabsChanged;
         Terminals.Changed -= OnTabsChanged;
         Agents.Changed -= OnTabsChanged;
+        HookTabs.Changed -= OnTabsChanged;
     }
 
     private void OnTabsChanged(string id) => _ = InvokeAsync(() =>
@@ -133,7 +141,8 @@
         [
             .. GitGraphs.For(_id).Where(graph => graph.IsPrimary),
             .. TabArrangement.Arrange(_id, Terminals.For(_id).Concat<IMainAreaTab>(Agents.For(_id))
-                .Concat(GitGraphs.For(_id).Where(graph => !graph.IsPrimary))),
+                .Concat(GitGraphs.For(_id).Where(graph => !graph.IsPrimary))
+                .Concat(HookTabs.For(_id))),
         ];
 
         // The tab the address names, or the repository's graph if it names none. Null if the tab isn't open.
@@ -168,6 +177,7 @@
         {
             IWorkspaceProcess process => $"{tab.DisplayName}\n{process.WorkingDirectory}",
             WorkspaceGitGraph graph => $"{tab.DisplayName}\n{graph.Path}",
+            GitHookTab hook => $"{tab.DisplayName}\n{hook.Path}",
             _ => tab.DisplayName,
         },
         tab.DisplayName,
@@ -181,6 +191,7 @@
                 builder.CloseComponent();
             },
             WorkspaceGitGraph => IconOf(new Icons.Regular.Size16.BranchFork()),
+            GitHookTab => IconOf(new Icons.Regular.Size16.DocumentLightning()),
             _ => null,
         },
         // Agents' tabs show their state at the end, next to the close button.
@@ -260,10 +271,17 @@
             WorkspaceAgent agent => Agents.CloseAsync(agent),
             WorkspaceTerminal terminal => Terminals.CloseAsync(terminal),
             WorkspaceGitGraph graph => CloseGraph(graph),
+            GitHookTab hook => CloseHook(hook),
             _ => Task.CompletedTask,
         };
         UpdateTabs();
         await closing;
+    }
+
+    private Task CloseHook(GitHookTab hook)
+    {
+        HookTabs.Close(hook);
+        return Task.CompletedTask;
     }
 
     private Task CloseGraph(WorkspaceGitGraph graph)

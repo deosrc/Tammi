@@ -1,0 +1,119 @@
+@using Deosrc.Tammi.Core.Git
+@inject GitHookTabs HookTabs
+
+@* A main area tab that edits one of a repository's local hooks: its script, saved to the hooks folder, where git runs
+   it. The script being edited is kept in the tab, so it survives switching tabs. *@
+<div class="git-hook-editor">
+    <div class="git-hook-toolbar">
+        <div class="git-hook-heading">
+            <span class="git-hook-name">@Tab.Kind.Name</span>
+            <span class="git-hook-description">@Tab.Kind.Description</span>
+        </div>
+        <div class="git-hook-actions">
+            <FluentButton Appearance="ButtonAppearance.Primary" IconStart="@(new Icons.Regular.Size20.Save())"
+                          Disabled="@(!Tab.IsLoaded || !Tab.HasChanges)"
+                          Title="@(Tab.Hook is null ? "Create the hook, so git runs it" : "Save the script")"
+                          OnClick="Save">@(Tab.Hook is null ? "Create" : "Save")</FluentButton>
+            <FluentButton Appearance="ButtonAppearance.Subtle" IconStart="@(new Icons.Regular.Size20.ArrowUndo())"
+                          Disabled="@(!Tab.IsLoaded || !IsEdited)" Title="Drop the changes and read the hook again"
+                          OnClick="Revert">Revert</FluentButton>
+            <FluentButton Appearance="ButtonAppearance.Subtle" IconStart="@(new Icons.Regular.Size20.Delete())"
+                          Disabled="@(Tab.Hook is null || _confirmingDelete)" Title="Delete the hook, so git no longer runs it"
+                          OnClick="() => _confirmingDelete = true">Delete</FluentButton>
+        </div>
+    </div>
+    @if (_error is not null)
+    {
+        <PanelMessage OnDismiss="() => _error = null">@_error</PanelMessage>
+    }
+    @if (_confirmingDelete)
+    {
+        <PanelMessage Intent="MessageBarIntent.Warning" Role="alertdialog" Title="@($"Delete the {Tab.Kind.Name} hook?")">
+            <ChildContent>Git won't run it any more. This can't be undone.</ChildContent>
+            <Actions>
+                <FluentButton Appearance="ButtonAppearance.Primary" OnClick="Delete">Delete</FluentButton>
+                <FluentButton OnClick="() => _confirmingDelete = false">Cancel</FluentButton>
+            </Actions>
+        </PanelMessage>
+    }
+    @if (Tab.Hook is { IsExecutable: false })
+    {
+        <PanelMessage Intent="MessageBarIntent.Warning" Title="Not executable">
+            <ChildContent>Git skips a hook that isn't executable, so it won't run this one.</ChildContent>
+            <Actions>
+                <FluentButton OnClick="MakeExecutable">Make executable</FluentButton>
+            </Actions>
+        </PanelMessage>
+    }
+    <div class="git-hook-details">
+        <span class="selectable" title="The hook's file">@Tab.Path</span>
+        @if (Tab.Hook is null && Tab.IsLoaded)
+        {
+            <FluentBadge Appearance="BadgeAppearance.Tint" Color="BadgeColor.Warning">Not created yet</FluentBadge>
+        }
+        <span class="git-hook-help">
+            @if (Tab.Folder.ConfiguredPath is { } configured)
+            {
+                @:From <code class="selectable">core.hooksPath</code> (<code class="selectable">@configured</code>).
+            }
+            else
+            {
+                @:Shared by every worktree of the repository, and never committed.
+            }
+        </span>
+    </div>
+    @* A plain text area rather than FluentTextArea, which can't fill the tab's height or show a script in a monospaced
+       font with its lines unwrapped. *@
+    <textarea class="git-hook-script" aria-label="@($"{Tab.Kind.Name} script")" spellcheck="false" autocomplete="off"
+              wrap="off" disabled="@(!Tab.IsLoaded)" @bind="Tab.Script" @bind:event="oninput"></textarea>
+</div>
+
+@code {
+    private string? _error;
+    private bool _confirmingDelete;
+    private GitHookTab? _loaded;
+
+    /// <summary>
+    /// The tab, which holds the hook and the script being edited.
+    /// </summary>
+    [Parameter, EditorRequired]
+    public GitHookTab Tab { get; set; } = null!;
+
+    private bool IsEdited => Tab.Script.ReplaceLineEndings("\n") != Tab.SavedScript.ReplaceLineEndings("\n");
+
+    protected override void OnParametersSet()
+    {
+        if (!ReferenceEquals(_loaded, Tab))
+        {
+            _loaded = Tab;
+            _error = null;
+            _confirmingDelete = false;
+            Run(() => HookTabs.Load(Tab), "read");
+        }
+    }
+
+    private void Save() => Run(() => HookTabs.Save(Tab), "save");
+
+    private void Revert() => Run(() => HookTabs.Reload(Tab), "read");
+
+    private void MakeExecutable() => Run(() => HookTabs.MakeExecutable(Tab), "change");
+
+    private void Delete()
+    {
+        _confirmingDelete = false;
+        Run(() => HookTabs.Delete(Tab), "delete");
+    }
+
+    private void Run(Action action, string verb)
+    {
+        _error = null;
+        try
+        {
+            action();
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            _error = $"Couldn't {verb} the {Tab.Kind.Name} hook. {ex.Message}";
+        }
+    }
+}

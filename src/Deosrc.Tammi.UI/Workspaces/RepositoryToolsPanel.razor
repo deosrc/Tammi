@@ -10,10 +10,12 @@
 @inject WorkspaceTabs WorkspaceTabs
 @inject IGitRepositoryReader Reader
 @inject IGitCli Git
+@inject IGitHooks Hooks
+@inject GitHookTabs HookTabs
 @inject NavigationManager Navigation
 
 @* The side panel of a git tab opened outside any workspace, laid out like the Workspace View's: the workspaces that use
-   the repository, its other worktrees and submodules, and what it can be opened in. *@
+   the repository, its other worktrees and submodules, its local hooks, and what it can be opened in. *@
 <SidePanel>
     <ChildContent>
         <SidePanelSection Title="Agents">
@@ -99,6 +101,51 @@
                 </ul>
             }
         </SidePanelSection>
+        <SidePanelSection Flush="true" Title="Hooks" Count="@(_hooksLoaded ? _hooks.Count : null)">
+            <Actions>
+                <FluentButton Appearance="ButtonAppearance.Transparent" Size="ButtonSize.Small" IconOnly="true"
+                              Disabled="@(_hooksFolder is null)" IconStart="@(new Icons.Regular.Size16.Add())"
+                              Title="Add a hook" aria-label="New hook" aria-haspopup="menu"
+                              OnClick="OpenNewHookMenu" />
+            </Actions>
+            <ChildContent>
+                @if (!_hooksLoaded)
+                {
+                    <p class="placeholder">Reading…</p>
+                }
+                else if (_hooks.Count == 0 && _hooksError is null)
+                {
+                    <p class="placeholder">
+                        No hooks. Hooks are scripts git runs, e.g. <code>post-checkout</code> when a worktree is added,
+                        so it can set the worktree up.
+                    </p>
+                }
+                else
+                {
+                    <ul class="side-panel-list">
+                        @foreach (var hook in _hooks)
+                        {
+                            <SidePanelListItem @key="hook.Name" OnClick="() => OpenHook(hook.Name)"
+                                               Hint="@(hook.IsExecutable ? hook.Kind.Description : "Not executable, so git skips it")">
+                                <Icon><FluentIcon Value="@(new Icons.Regular.Size16.DocumentLightning())" /></Icon>
+                                <ChildContent>@hook.Name</ChildContent>
+                            </SidePanelListItem>
+                        }
+                    </ul>
+                }
+                @if (_hooksFolder?.ConfiguredPath is { } configured)
+                {
+                    <p class="placeholder">
+                        From <code class="selectable">core.hooksPath</code>
+                        (<code class="selectable">@configured</code>).
+                    </p>
+                }
+                @if (_hooksError is not null)
+                {
+                    <p class="error"><CopyOnClick>@_hooksError</CopyOnClick></p>
+                }
+            </ChildContent>
+        </SidePanelSection>
         <SidePanelSection Flush="true" Title="Tools" Count="@(_toolsLoaded ? _items.Count : null)">
             @if (!_toolsLoaded)
             {
@@ -149,6 +196,17 @@
         }
     </PointMenu>
 }
+@if (_hookMenu is { } hookMenu)
+{
+    @* Every hook git runs that the repository doesn't have yet, at the pointer like the agent menu. *@
+    <PointMenu @key="hookMenu" X="hookMenu.X" Y="hookMenu.Y" Label="New hook" OnClose="() => _hookMenu = null">
+        @foreach (var kind in GitHookKinds.All.Where(kind => _hooks.All(hook => hook.Kind != kind)))
+        {
+            var name = kind.Name;
+            <FluentMenuItem @key="name" Title="@kind.Description" Label="@name" OnClick="() => OpenHook(name)" />
+        }
+    </PointMenu>
+}
 @if (_agentMenu is { } agentMenu)
 {
     @* A menu at the pointer, as the side panel scrolls and would clip a drop-down. *@
@@ -173,6 +231,8 @@
 
     private sealed record AgentMenu(double X, double Y);
 
+    private sealed record HookMenu(double X, double Y);
+
     private sealed record ToolMenu(double X, double Y, ToolItem Item);
 
     private ToolMenu? _toolMenu;
@@ -182,6 +242,12 @@
     private static readonly TimeSpan PulseDuration = TimeSpan.FromMilliseconds(600);
 
     private AgentMenu? _agentMenu;
+    private HookMenu? _hookMenu;
+    private GitHooksFolder? _hooksFolder;
+    private IReadOnlyList<GitHook> _hooks = [];
+    private bool _hooksLoaded;
+    private string? _hooksError;
+    private int _hookUpdates;
     private IReadOnlyList<AgentDefinition> AgentDefinitions => SettingsStore.Current.Agents.Definitions;
     private Related _related = Related.Loading;
     private string? _error;
@@ -222,6 +288,12 @@
     public EventCallback<string> OnOpenGit { get; set; }
 
     /// <summary>
+    /// Shows a hook's editor, which the panel has opened, as a secondary tab.
+    /// </summary>
+    [Parameter]
+    public EventCallback<GitHookTab> OnShowHook { get; set; }
+
+    /// <summary>
     /// Opens a terminal in the repository as a secondary tab.
     /// </summary>
     [Parameter]
@@ -231,6 +303,7 @@
     {
         SettingsStore.Changed += OnSettingsChanged;
         WorkspaceStore.Changed += OnWorkspacesChanged;
+        HookTabs.HooksChanged += OnHooksChanged;
     }
 
     protected override async Task OnParametersSetAsync()
@@ -239,7 +312,9 @@
         {
             _loadedPath = RepositoryPath;
             _related = Related.Loading;
-            await Task.WhenAll(UpdateRelatedAsync(), UpdateToolsAsync());
+            _hooksFolder = null;
+            _hooksLoaded = false;
+            await Task.WhenAll(UpdateRelatedAsync(), UpdateToolsAsync(), UpdateHooksAsync());
         }
     }
 
@@ -248,11 +323,61 @@
         _disposed = true;
         SettingsStore.Changed -= OnSettingsChanged;
         WorkspaceStore.Changed -= OnWorkspacesChanged;
+        HookTabs.HooksChanged -= OnHooksChanged;
     }
 
     private void OnSettingsChanged() => _ = InvokeAsync(UpdateToolsAsync);
 
     private void OnWorkspacesChanged() => _ = InvokeAsync(UpdateRelatedAsync);
+
+    private void OnHooksChanged(string folder) => _ = InvokeAsync(async () =>
+    {
+        if (_hooksFolder is not null && string.Equals(Normalize(folder), Normalize(_hooksFolder.Path), PathComparison))
+        {
+            await UpdateHooksAsync();
+        }
+    });
+
+    // Finds the hooks folder (with git, the first time) and lists its hooks, in the background.
+    private async Task UpdateHooksAsync()
+    {
+        var update = ++_hookUpdates;
+        var path = RepositoryPath;
+        var folder = _hooksFolder;
+        string? error = null;
+        IReadOnlyList<GitHook> hooks = [];
+        try
+        {
+            folder ??= await Hooks.GetFolderAsync(path);
+            var listed = folder;
+            hooks = await Task.Run(() => Hooks.List(listed.Path));
+        }
+        catch (Exception ex) when (ex is GitException or IOException or UnauthorizedAccessException)
+        {
+            error = $"Couldn't read the hooks. {ex.Message}";
+        }
+
+        if (update == _hookUpdates && !_disposed && path == RepositoryPath)
+        {
+            _hooksFolder = folder;
+            _hooks = hooks;
+            _hooksError = error;
+            _hooksLoaded = true;
+            StateHasChanged();
+        }
+    }
+
+    private void OpenNewHookMenu(MouseEventArgs e) => _hookMenu = new HookMenu(e.ClientX, e.ClientY);
+
+    // Opens the hook's editor, which starts a new script for a hook the repository doesn't have.
+    private async Task OpenHook(string name)
+    {
+        _hookMenu = null;
+        if (_hooksFolder is { } folder)
+        {
+            await OnShowHook.InvokeAsync(HookTabs.Open(StandaloneRepository.IdFor(RepositoryPath), folder, name));
+        }
+    }
 
     private static StringComparison PathComparison =>
         OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
