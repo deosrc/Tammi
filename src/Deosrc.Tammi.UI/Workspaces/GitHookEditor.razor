@@ -1,8 +1,8 @@
 @using Deosrc.Tammi.Core.Git
 @inject GitHookTabs HookTabs
 
-@* A main area tab that edits one of a repository's local hooks: its script, saved to the hooks folder, where git runs
-   it. The script being edited is kept in the tab, so it survives switching tabs. *@
+@* A main area tab that edits one of a repository's local hooks: its script, in the Monaco Editor, saved to the hooks
+   folder, where git runs it. The script being edited is kept in the tab, so it survives switching tabs. *@
 <div class="git-hook-editor">
     <div class="git-hook-toolbar">
         <div class="git-hook-heading">
@@ -62,10 +62,10 @@
             }
         </span>
     </div>
-    @* A plain text area rather than FluentTextArea, which can't fill the tab's height or show a script in a monospaced
-       font with its lines unwrapped. *@
-    <textarea class="git-hook-script" aria-label="@($"{Tab.Kind.Name} script")" spellcheck="false" autocomplete="off"
-              wrap="off" disabled="@(!Tab.IsLoaded)" @bind="Tab.Script" @bind:event="oninput"></textarea>
+    <div class="git-hook-script">
+        <CodeEditor Value="@Tab.Script" ValueChanged="OnScriptChanged" OnSave="SaveIfChanged" Language="shell"
+                    ReadOnly="@(!Tab.IsLoaded)" AriaLabel="@($"{Tab.Kind.Name} script")" />
+    </div>
 </div>
 
 @code {
@@ -93,6 +93,17 @@
     }
 
     private void Save() => Run(() => HookTabs.Save(Tab), "save");
+
+    // Ctrl+S in the editor saves, as the Save button does when there's something to save.
+    private void SaveIfChanged()
+    {
+        if (Tab.IsLoaded && Tab.HasChanges)
+        {
+            Save();
+        }
+    }
+
+    private void OnScriptChanged(string script) => Tab.Script = script;
 
     private void Revert() => Run(() => HookTabs.Reload(Tab), "read");
 

@@ -53,22 +53,16 @@
 }
 
 .git-hook-script {
+    display: flex;
     flex: 1;
+    flex-direction: column;
     min-height: 0;
     margin: var(--spacingVerticalS) var(--spacingHorizontalM) var(--spacingVerticalM);
-    padding: var(--spacingVerticalS) var(--spacingHorizontalS);
-    resize: none;
+    overflow: hidden;
     border: 1px solid var(--colorNeutralStroke1);
     border-radius: var(--borderRadiusMedium);
-    background: var(--colorNeutralBackground1);
-    color: var(--colorNeutralForeground1);
-    font-family: var(--fontFamilyMonospace);
-    font-size: var(--fontSizeBase300);
-    line-height: var(--lineHeightBase300);
-    tab-size: 4;
 }
 
-.git-hook-script:focus {
-    outline: none;
+.git-hook-script:focus-within {
     border-color: var(--colorBrandStroke1);
 }

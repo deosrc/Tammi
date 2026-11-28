@@ -793,12 +793,12 @@ all the repository's worktrees, so a hook added to a Local Repository runs in ev
 - Git finds the hooks folder (`git rev-parse --git-path hooks`), so `core.hooksPath` is followed when it's set, and the
   section and editor say so, as that folder may be shared with other repositories or committed.
 - Clicking a hook opens it in a **hook editor**, a secondary tab of the repository's tab named `Hook: <name>`, with the
-  script in a monospaced text area. A hook that's new starts as a shell script with a note on when git runs it, and a
+  script in the Monaco Editor, highlighted as a shell script, in the app's light or dark theme. A hook that's new starts as a shell script with a note on when git runs it, and a
   new `post-checkout` hook with a place to set up a new worktree (git passes it a previous HEAD of zeros). It isn't
   written until the user creates it. Changes that aren't saved stay while the tab is open, and are dropped when it
   closes.
 - **Save** (**Create** for a new hook) writes the script with line feeds, which Git for Windows' shell needs too, and
-  makes it executable. **Revert** reads it again. **Delete** asks for confirmation, deletes the file and closes the tab.
+  makes it executable. Ctrl+S in the editor does the same. **Revert** reads it again. **Delete** asks for confirmation, deletes the file and closes the tab.
   A hook that isn't executable offers **Make executable**. On Windows git runs every hook, so this doesn't arise.
 - Tammi runs git through its CLI, so hooks run when it creates a workspace: a `post-checkout` hook that fails makes
   `git worktree add` fail, and creating the workspace with it.
@@ -1196,6 +1196,8 @@ are left to other tools for now.
     stay with Tammi either way.
   - xterm.js is vendored in the UI library (`wwwroot/lib/xterm`), so the app needs no network access or npm build.
     It's a 6.1 beta, as the keyboard protocols aren't in a stable release yet.
+- The code editor (for git hooks) is the Monaco Editor, vendored the same way (`wwwroot/lib/monaco`). It's Monaco's
+  AMD build, which needs no bundler, with only the files a shell script needs.
 
 ## Open Questions
 
