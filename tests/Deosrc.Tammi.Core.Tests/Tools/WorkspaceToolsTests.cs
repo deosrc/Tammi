@@ -561,6 +561,103 @@ public sealed class WorkspaceToolsTests : IDisposable
         Assert.Empty(launcher.Detached);
     }
 
+    [Fact]
+    public void GetRepositoryToolEntries_TerminalTool_OpensATerminalThatRunsTheCommand()
+    {
+        var file = new RepositoryToolsFile([new RepositoryTool("Test", "npm test")], []);
+
+        var entry = Assert.Single(CreateTools().GetRepositoryToolEntries(SingleRepository, _api, file));
+
+        Assert.True(entry.OpensTerminal);
+        Assert.Null(entry.Request);
+        Assert.Equal("npm test", entry.Command);
+        Assert.Equal("Test", entry.Label);
+        Assert.Equal(ApiFolder, entry.Path);
+        Assert.Same(_api, entry.Repository);
+        Assert.Equal("api", entry.Tool.RepositoryFolderName);
+        Assert.Equal(ToolScope.Repository, entry.Tool.Scope);
+        Assert.Equal(new ToolIconSettings { Source = ToolIconSource.Generic, Generic = ToolIcon.Terminal }, entry.Tool.Icon);
+    }
+
+    [Fact]
+    public void GetRepositoryToolEntries_ShellTool_RunsTheCommandWithTheShell_InItsWorkingDirectory()
+    {
+        var file = new RepositoryToolsFile(
+            [new RepositoryTool("Docs", "mkdocs serve") { Launch = RepositoryToolLaunch.Shell, WorkingDirectory = "docs/site" }],
+            []);
+
+        var entry = Assert.Single(CreateTools().GetRepositoryToolEntries(SingleRepository, _api, file));
+
+        var folder = Path.Combine(ApiFolder, "docs", "site");
+        Assert.False(entry.OpensTerminal);
+        Assert.Equal(folder, entry.Path);
+        Assert.Equal("mkdocs serve", entry.Command);
+        Assert.Equal(folder, entry.Request!.WorkingDirectory);
+        Assert.Equal("mkdocs serve", entry.Request.Arguments[^1]);
+        if (!OperatingSystem.IsWindows())
+        {
+            Assert.Equal("/bin/sh", entry.Request.FileName);
+            Assert.Equal(["-c", "mkdocs serve"], entry.Request.Arguments);
+        }
+        else
+        {
+            Assert.True(entry.Request.HideWindow);
+        }
+
+        Assert.Equal(ToolIcon.Application, entry.Tool.Icon.Generic);
+    }
+
+    [Fact]
+    public void GetRepositoryToolEntries_LeavesOutToolsForOtherPlatforms()
+    {
+        var other = RepositoryTool.CurrentOperatingSystem == "windows" ? "linux" : "windows";
+        var file = new RepositoryToolsFile(
+            [
+                new RepositoryTool("Here", "make") { OperatingSystems = [RepositoryTool.CurrentOperatingSystem] },
+                new RepositoryTool("There", "make") { OperatingSystems = [other] },
+            ],
+            []);
+
+        Assert.Equal("Here", Assert.Single(CreateTools().GetRepositoryToolEntries(Workspace, _api, file)).Tool.Name);
+    }
+
+    [Fact]
+    public void GetRepositoryToolEntries_WithSeveralRepositories_AddsTheRepositoryToTheLabel()
+    {
+        var file = new RepositoryToolsFile([new RepositoryTool("Test", "npm test")], []);
+
+        Assert.Equal("Test (api)", Assert.Single(CreateTools().GetRepositoryToolEntries(Workspace, _api, file)).Label);
+    }
+
+    [Fact]
+    public void GroupByTool_RepositoryTools_FollowTheOthers_EachRepositorysOwn()
+    {
+        var settings = Custom(Editor);
+        var tools = CreateTools();
+        var file = new RepositoryToolsFile([new RepositoryTool("Test", "npm test")], []);
+        IReadOnlyList<ToolEntry> api = [.. tools.GetEntries(Workspace, _api, settings), .. tools.GetRepositoryToolEntries(Workspace, _api, file)];
+        IReadOnlyList<ToolEntry> web = [.. tools.GetEntries(Workspace, _web, settings), .. tools.GetRepositoryToolEntries(Workspace, _web, file)];
+
+        var items = WorkspaceTools.GroupByTool(settings.Tools, tools.GetEntries(Workspace, null, settings), [api, web]);
+
+        Assert.Equal(["Terminal", "Editor", "Test (api)", "Test (web)"], items.Select(item => item.Label));
+        var test = items[2];
+        Assert.Null(test.WorkspaceEntry);
+        Assert.Same(_api, Assert.Single(test.RepositoryEntries).Repository);
+        Assert.Same(test.RepositoryEntries[0], test.DefaultEntry);
+    }
+
+    [Fact]
+    public void Open_RequestThatHidesItsWindow_KeepsItHidden()
+    {
+        var launcher = new RecordingProcessLauncher(name => name);
+        var entry = new ToolEntry(Editor, "Docs", "/work", null, new ProcessRequest("pwsh", "-Command", "x") { HideWindow = true });
+
+        new WorkspaceTools(launcher).Open(entry);
+
+        Assert.True(Assert.Single(launcher.Detached).HideWindow);
+    }
+
     // Groups the entries of the Workspace Folder and both repositories, as the Tools section lists them.
     private IReadOnlyList<ToolItem> Group(ToolSettings settings)
     {

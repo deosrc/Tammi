@@ -1,0 +1,10 @@
+{
+  "tools": [
+    {
+      "name": "Switch linux instance",
+      "command": "./scripts/switch-linux-instance.sh",
+      "launch": "terminal",
+      "os": ["linux"]
+    }
+  ]
+}

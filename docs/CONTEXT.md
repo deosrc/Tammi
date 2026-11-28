@@ -14,7 +14,8 @@ with a view of their git state, AI agents working on the tasks, and shortcuts in
 ## Principles
 
 - **Tammi never requires changes to repositories.** It works without adding files, config or commits
-  to any repository. Its own files live in the workspace's `.tammi/` folder and in app data.
+  to any repository. Its own files live in the workspace's `.tammi/` folder and in app data. A repository can
+  choose to define its own tools (see [Repository tools](#tools)), but needn't.
 - **Tammi only reads from integrations**, except that it adds SSH keys to an account when the user asks and the
   token allows it.
 
@@ -44,6 +45,7 @@ with a view of their git state, AI agents working on the tasks, and shortcuts in
 | **Supported Agent** | An agent CLI that Tammi knows how to start, with a built-in Agent Definition (e.g. Claude Code). It's always offered and isn't configured by the user. |
 | **Custom Agent** | An agent CLI the user sets up with their own Agent Definition (e.g. Codex CLI or Gemini CLI). |
 | **Tools** | Actions that open the workspace or a repository in a tool (IDE, terminal, file manager, …). |
+| **Repository Tool** | A command a repository defines for itself in its `.tammi/tools.jsonc` (e.g. to build or run it), offered as a tool when the repository is in a workspace. |
 | **Visualiser** | A separate window that draws every workspace as a ball of animated plasma, grouped by source, with its agents orbiting it, so the status of everything can be seen at a glance. See [Visualiser](#visualiser-window). |
 
 ## Core Flow: Creating a Workspace
@@ -864,6 +866,43 @@ are left to other tools for now.
 - Every other tool is an external app, and **keeps running when Tammi exits**. On Linux they're started in their own session (with
   `setsid`), without Tammi's terminal or output. On Windows, a batch file (e.g. a launcher script on the search path)
   runs without a console window. A file tool starts in the file's folder, and a folder tool in its folder.
+- **Repository tools** are commands a repository defines for itself, in `.tammi/tools.jsonc` in its own folder, e.g.
+  to build, test or run it. They're offered in the Workspace View when the repository is in the workspace (not in the
+  Repositories Tab), after the other tools, and in the repository card's **Tools** submenu. They're only offered for
+  their own repository, and can't be enabled, disabled or changed in Settings: the file is the repository's.
+  - The file is JSON, with comments and trailing commas allowed, and its setting names are matched ignoring case:
+
+    ```jsonc
+    {
+      "tools": [
+        {
+          "name": "Run the API",              // required
+          "command": "dotnet run",            // required: as typed into a shell
+          "workingDirectory": "src/Api",      // optional: relative to the repository's folder (the default)
+          "launch": "terminal",               // optional: "terminal" (the default) or "shell"
+          "os": ["linux", "windows"],         // optional: "linux", "macos", "windows", one or a list (default: all)
+          "architecture": "x64"               // optional: e.g. "x64" or "arm64", one or a list (default: all)
+        }
+      ]
+    }
+    ```
+  - **Launch:** `terminal` opens a terminal tab in the Workspace View, named after the tool, in its working directory,
+    and types the command into the terminal shell once the shell has started (when it first writes, e.g. its prompt,
+    or after five seconds), followed by Enter. The shell stays open when the command ends. `shell` runs the command in
+    the background, without a window or output, with `/bin/sh -c` on Linux or PowerShell's `-Command` on Windows
+    (`pwsh`, or Windows PowerShell without it). Like other external tools, it keeps running when Tammi exits.
+  - A tool is only offered on the operating systems and architectures it lists. Two tools can share a name if they're
+    for different ones (e.g. a `Build` for Linux and another for Windows).
+  - In a workspace with several repositories, the Tools section adds the repository's folder name to each repository
+    tool's name, e.g. `Build (api)`. Its tooltip shows the command, and its icon is the generic terminal icon
+    (`terminal`) or application icon (`shell`).
+  - A working directory must stay inside the repository. A tool with a mistake (no name or command, an unknown launch,
+    operating system or architecture, a working directory outside the repository, or the same name as an earlier tool
+    for the same platform) is left out, and the Tools section shows what's wrong under the tools, for each repository
+    with problems. A setting Tammi doesn't know is reported but the tool is still offered. A file that isn't valid JSON
+    offers no tools, and says so. A missing file is not a problem.
+  - The file is read when the tools are worked out, and again whenever something in the repository changes (as seen
+    by its git status), so editing it or checking out a branch that changes it updates the tools.
 - The entries are worked out when the workspace's tab opens, and again when the workspace or the settings change.
 
 ## Agents

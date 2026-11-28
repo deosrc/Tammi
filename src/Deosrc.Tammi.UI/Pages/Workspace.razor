@@ -190,7 +190,7 @@ else
                         <ul class="side-panel-list">
                             @foreach (var item in _toolItems)
                             {
-                                <SidePanelListItem @key="item" Hint="@(item.Tool.Kind == ToolKind.File && item.DefaultEntry is { } only ? only.Path : item.Label)"
+                                <SidePanelListItem @key="item" Hint="@ToolHint(item)"
                                                    HasMenu="item.DefaultEntry is null" Pulse="PulseOf(item)"
                                                    OnClick="e => OnToolClicked(item, e)"
                                                    OnContextMenu="e => OpenToolMenu(item, e)"
@@ -200,6 +200,14 @@ else
                                 </SidePanelListItem>
                             }
                         </ul>
+                    }
+                    @foreach (var (folderName, file) in _repositoryToolFiles.Where(pair => pair.Value.Problems.Count > 0))
+                    {
+                        <p class="warning" @key="folderName">
+                            <CopyOnClick>
+                                @($"{folderName}'s {RepositoryToolsFile.RelativePath}: {string.Join(" ", file.Problems)}")
+                            </CopyOnClick>
+                        </p>
                     }
                 </SidePanelSection>
             </ChildContent>
@@ -308,6 +316,13 @@ else
     private IReadOnlyList<ToolEntry> _workspaceTools = [];
     private IReadOnlyDictionary<string, IReadOnlyList<ToolEntry>> _repositoryTools =
         new Dictionary<string, IReadOnlyList<ToolEntry>>();
+
+    // The tools each repository (by folder name) defines in its .tammi/tools.jsonc, and what's wrong with the file.
+    private IReadOnlyDictionary<string, RepositoryToolsFile> _repositoryToolFiles =
+        new Dictionary<string, RepositoryToolsFile>();
+
+    // Whether the repositories' tools files are being read again to see if they've changed.
+    private bool _checkingRepositoryToolFiles;
 
     // The Tools section's tools, each with the levels it can be launched at.
     private IReadOnlyList<ToolItem> _toolItems = [];
@@ -478,15 +493,26 @@ else
         var update = ++_toolsUpdateCount;
         IReadOnlyList<ToolEntry> workspaceTools = [];
         var repositoryTools = new Dictionary<string, IReadOnlyList<ToolEntry>>();
+        IReadOnlyDictionary<string, RepositoryToolsFile> files = new Dictionary<string, RepositoryToolsFile>();
         var settings = SettingsStore.Current.Tools;
         var tools = settings.Tools;
         if (_listing?.Workspace is { } workspace)
         {
-            (workspaceTools, repositoryTools) = await Task.Run(() => (
-                WorkspaceTools.GetEntries(workspace, null, settings),
-                workspace.Repositories.ToDictionary(
-                    repository => repository.FolderName,
-                    repository => WorkspaceTools.GetEntries(workspace, repository, settings))));
+            // A repository's own tools follow the tools from the settings.
+            (workspaceTools, repositoryTools, files) = await Task.Run(() =>
+            {
+                var read = ReadRepositoryToolFiles(workspace);
+                return (
+                    WorkspaceTools.GetEntries(workspace, null, settings),
+                    workspace.Repositories.ToDictionary(
+                        repository => repository.FolderName,
+                        repository => (IReadOnlyList<ToolEntry>)
+                        [
+                            .. WorkspaceTools.GetEntries(workspace, repository, settings),
+                            .. WorkspaceTools.GetRepositoryToolEntries(workspace, repository, read[repository.FolderName]),
+                        ]),
+                    read);
+            });
         }
 
         if (update != _toolsUpdateCount || _disposed.IsCancellationRequested)
@@ -496,6 +522,7 @@ else
 
         _workspaceTools = workspaceTools;
         _repositoryTools = repositoryTools;
+        _repositoryToolFiles = files;
         UpdateToolItems(tools);
         StateHasChanged();
 
@@ -532,6 +559,47 @@ else
     }
 
     private void OnToolsChanged() => InvokeAsync(UpdateToolsAsync);
+
+    private static IReadOnlyDictionary<string, RepositoryToolsFile> ReadRepositoryToolFiles(
+        Deosrc.Tammi.Core.Workspaces.Workspace workspace) =>
+        workspace.Repositories.ToDictionary(
+            repository => repository.FolderName,
+            repository => RepositoryToolsFile.Read(workspace.GetWorktreePath(repository)));
+
+    // Something in a repository changed, so its .tammi/tools.jsonc may have (e.g. it was edited, or a checkout changed
+    // it). The tools are only worked out again if one of the files has changed.
+    private async Task CheckRepositoryToolFilesAsync()
+    {
+        if (_checkingRepositoryToolFiles || _listing?.Workspace is not { } workspace)
+        {
+            return;
+        }
+
+        _checkingRepositoryToolFiles = true;
+        try
+        {
+            var update = _toolsUpdateCount;
+            var files = await Task.Run(() => ReadRepositoryToolFiles(workspace));
+            var changed = files.Count != _repositoryToolFiles.Count
+                || files.Any(pair => !_repositoryToolFiles.TryGetValue(pair.Key, out var current) || !Equals(current, pair.Value));
+            if (changed && update == _toolsUpdateCount && !_disposed.IsCancellationRequested)
+            {
+                await UpdateToolsAsync();
+            }
+        }
+        finally
+        {
+            _checkingRepositoryToolFiles = false;
+        }
+    }
+
+    // A tool's tooltip: a repository tool's command, the file a file tool opens when it has only one, or its name.
+    private static string ToolHint(ToolItem item) => item.Entries[0] switch
+    {
+        { Command: { } command } => $"{item.Label}: {command}",
+        _ when item.Tool.Kind == ToolKind.File && item.DefaultEntry is { } only => only.Path,
+        _ => item.Label,
+    };
 
     private void OnToolClicked(ToolItem item, MouseEventArgs e)
     {
@@ -589,7 +657,8 @@ else
                         <span slot="start" class="side-panel-menu-icon">
                             <ToolImageView Image="target.Image" Fallback="target.Tool.Icon.Generic" />
                         </span>
-                        @target.Label
+                        @* The menu is the repository's, so its own tools don't need its name. *@
+                        @(target.Tool.IsRepositoryTool ? target.Tool.Name : target.Label)
                     </FluentMenuItem>
                 }
             </MenuItems>
@@ -639,6 +708,13 @@ else
     {
         CloseContextMenu();
         _startError = null;
+        if (entry.OpensTerminal && entry.Command is { } command)
+        {
+            // A repository tool's command runs in a terminal tab of its own, named after the tool.
+            StartCommandTerminal(entry, command);
+            return;
+        }
+
         if (entry.OpensTerminal)
         {
             // Opens in a tab, as the New menu's Terminal does.
@@ -773,6 +849,7 @@ else
             _ = graph.RefreshIfChangedAsync();
         }
 
+        _ = InvokeAsync(CheckRepositoryToolFilesAsync);
         OnMonitorChanged();
     }
 
@@ -884,6 +961,26 @@ else
         catch (Exception ex) when (ex is IOException or System.Runtime.InteropServices.ExternalException)
         {
             _startError = $"Couldn't start a terminal. {ex.Message}";
+        }
+
+        UpdateTabs();
+    }
+
+    private void StartCommandTerminal(ToolEntry entry, string command)
+    {
+        _startError = null;
+        if (_listing?.Workspace is not { } workspace)
+        {
+            return;
+        }
+
+        try
+        {
+            ShowTab(Terminals.StartCommand(workspace, entry.Path, entry.Tool.Name, command));
+        }
+        catch (Exception ex) when (ex is IOException or System.Runtime.InteropServices.ExternalException)
+        {
+            _startError = $"Couldn't start {entry.Label}. {ex.Message}";
         }
 
         UpdateTabs();

@@ -66,6 +66,55 @@ public sealed class WorkspaceTerminalsTests : IAsyncDisposable
     }
 
     [Fact]
+    public async Task StartCommand_TypesTheCommandOnceTheShellHasWritten()
+    {
+        var folder = Path.Combine(_workspace.Folder, "api", "src");
+
+        var terminal = _terminals.StartCommand(_workspace, folder, "Run", "npm start");
+
+        Assert.Equal(folder, Assert.Single(_pty.Requests).Request.WorkingDirectory);
+        Assert.Equal("Run", terminal.Name);
+        var session = Assert.Single(_pty.Sessions);
+        await Task.Delay(WorkspaceTerminals.CommandDelay * 2, TestContext.Current.CancellationToken);
+        Assert.Equal("", session.Input);
+
+        session.Output("$ ");
+
+        await WaitUntilAsync(() => session.Input.Length > 0);
+        Assert.Equal("npm start\r", session.Input);
+    }
+
+    [Fact]
+    public async Task StartCommand_EntersEachLine()
+    {
+        _terminals.StartCommand(_workspace, _workspace.Folder, "Run", "npm ci\nnpm start");
+        var session = Assert.Single(_pty.Sessions);
+
+        session.Output("$ ");
+
+        await WaitUntilAsync(() => session.Input.Length > 0);
+        Assert.Equal("npm ci\rnpm start\r", session.Input);
+    }
+
+    [Fact]
+    public void StartCommand_NameInUse_AddsANumber()
+    {
+        _terminals.StartCommand(_workspace, _workspace.Folder, "Run", "make");
+
+        Assert.Equal("Run 2", _terminals.StartCommand(_workspace, _workspace.Folder, "Run", "make").Name);
+    }
+
+    private static async Task WaitUntilAsync(Func<bool> condition)
+    {
+        var deadline = DateTime.UtcNow + Timeout;
+        while (!condition())
+        {
+            Assert.True(DateTime.UtcNow < deadline, "Timed out.");
+            await Task.Delay(10, TestContext.Current.CancellationToken);
+        }
+    }
+
+    [Fact]
     public void For_ListsOnlyThatWorkspacesTerminals_InStartOrder()
     {
         var a = _terminals.Start(_workspace);

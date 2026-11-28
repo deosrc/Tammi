@@ -77,6 +77,76 @@ public sealed class WorkspaceTools
     }
 
     /// <summary>
+    /// The entries of the tools a repository defines for itself (see <see cref="RepositoryToolsFile"/>) that are offered
+    /// on this computer's operating system and architecture, in the file's order.
+    /// </summary>
+    /// <param name="workspace">The workspace.</param>
+    /// <param name="repository">The repository, which only its own tools are offered for.</param>
+    /// <param name="file">The tools the repository's file defines.</param>
+    /// <returns>
+    /// An entry for each tool, run in its working directory. A tool that runs in a terminal tab opens a terminal, with
+    /// <see cref="ToolEntry.Command"/> to type into it. One run by the shell has a request to start the platform's
+    /// shell with the command, without a window. In a workspace with several repositories, each is labelled with its
+    /// repository's folder name, e.g. <c>Build (api)</c>, as the Tools section lists every repository's tools together.
+    /// </returns>
+    public IReadOnlyList<ToolEntry> GetRepositoryToolEntries(
+        Workspace workspace,
+        WorkspaceRepository repository,
+        RepositoryToolsFile file)
+    {
+        ArgumentNullException.ThrowIfNull(workspace);
+        ArgumentNullException.ThrowIfNull(repository);
+        ArgumentNullException.ThrowIfNull(file);
+
+        var repositoryFolder = workspace.GetWorktreePath(repository);
+        var entries = new List<ToolEntry>();
+        foreach (var tool in file.Tools.Where(tool => tool.IsOfferedHere()))
+        {
+            var folder = tool.WorkingDirectory is null
+                ? repositoryFolder
+                : Path.GetFullPath(Path.Combine(repositoryFolder, tool.WorkingDirectory));
+            var terminal = tool.Launch == RepositoryToolLaunch.Terminal;
+            var shell = terminal ? null : ShellRequest(tool.Command) with { WorkingDirectory = folder };
+            var definition = new ToolDefinition
+            {
+                Name = tool.Name,
+                Kind = ToolKind.Folder,
+                Scope = ToolScope.Repository,
+                Executable = shell?.FileName ?? string.Empty,
+                Arguments = shell?.Arguments ?? [],
+                Icon = new ToolIconSettings
+                {
+                    Source = ToolIconSource.Generic,
+                    Generic = terminal ? ToolIcon.Terminal : ToolIcon.Application,
+                },
+                OpensTerminal = terminal,
+                RepositoryFolderName = repository.FolderName,
+            };
+            var label = workspace.Repositories.Count > 1 ? $"{tool.Name} ({repository.FolderName})" : tool.Name;
+            entries.Add(new ToolEntry(definition, label, folder, repository, shell) { Command = tool.Command });
+        }
+
+        return entries;
+    }
+
+    // Runs a command with the platform's shell, without a window: PowerShell on Windows (as the terminal's default
+    // shell is), whose arguments are parsed as other programs' are, unlike cmd's; and sh elsewhere.
+    private ProcessRequest ShellRequest(string command)
+    {
+        if (!OperatingSystem.IsWindows())
+        {
+            return new ProcessRequest("/bin/sh", "-c", command);
+        }
+
+        var powerShell = _processLauncher.FindExecutable("pwsh")
+            ?? Path.Combine(Environment.SystemDirectory, "WindowsPowerShell", "v1.0", "powershell.exe");
+        return new ProcessRequest(powerShell, "-NoLogo", "-NoProfile", "-NonInteractive", "-Command", command)
+        {
+            HideWindow = true,
+        };
+    }
+
+    /// <summary>
     /// What a Local Repository outside any workspace can be opened in: the Terminal tool's entry, then the entries of
     /// each enabled tool whose executable is found and that is offered for a repository, in the order of
     /// <see cref="ToolSettings.Tools"/>.
@@ -103,7 +173,10 @@ public sealed class WorkspaceTools
     /// <param name="singleRepositoryTarget">
     /// What a folder tool's launch opens in a workspace with one repository (see <see cref="ToolItem.DefaultEntry"/>).
     /// </param>
-    /// <returns>An item for each tool that has an entry, ordered as <paramref name="tools"/>.</returns>
+    /// <returns>
+    /// An item for each tool that has an entry, ordered as <paramref name="tools"/>, then those that aren't in it (e.g.
+    /// repository tools), in the order of their first entries.
+    /// </returns>
     public static IReadOnlyList<ToolItem> GroupByTool(
         IReadOnlyList<ToolDefinition> tools,
         IReadOnlyList<ToolEntry> workspaceEntries,
@@ -117,10 +190,24 @@ public sealed class WorkspaceTools
         // A file tool's Workspace Folder entries are for the files of every repository, so they aren't a place of their
         // own: they're the same files as the repositories' entries.
         var groups = new Dictionary<int, (List<ToolEntry> Workspace, List<ToolEntry> Repositories)>();
+
+        // Tools that aren't in the list (e.g. repositories' own tools) come after it, in the order they're first seen.
+        var others = new List<ToolDefinition>();
         (List<ToolEntry> Workspace, List<ToolEntry> Repositories) GroupOf(ToolEntry entry)
         {
-            var index = IndexOf(tools, entry.Tool);
-            var key = index < 0 ? int.MaxValue : index;
+            var key = IndexOf(tools, entry.Tool);
+            if (key < 0)
+            {
+                key = IndexOf(others, entry.Tool);
+                if (key < 0)
+                {
+                    others.Add(entry.Tool);
+                    key = others.Count - 1;
+                }
+
+                key += tools.Count;
+            }
+
             if (!groups.TryGetValue(key, out var group))
             {
                 group = ([], []);
@@ -242,7 +329,7 @@ public sealed class WorkspaceTools
         _processLauncher.StartDetached(request with
         {
             FileName = executable,
-            HideWindow = OperatingSystem.IsWindows() && IsBatchFile(executable),
+            HideWindow = request.HideWindow || (OperatingSystem.IsWindows() && IsBatchFile(executable)),
         });
     }
 
