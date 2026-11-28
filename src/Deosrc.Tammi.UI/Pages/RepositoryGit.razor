@@ -5,6 +5,7 @@
 @using Deosrc.Tammi.Core.Agents
 @using Deosrc.Tammi.Core.Settings
 @using Deosrc.Tammi.Core.Terminals
+@using Deosrc.Tammi.Core.Tools
 @inject WorkspaceGitGraphs GitGraphs
 @inject WorkspaceTerminals Terminals
 @inject WorkspaceAgents Agents
@@ -18,7 +19,7 @@
    submodules and other worktrees, its terminals and its agents, which are opened from the side panel or the + menu. *@
 <div class="repository-git">
     <RepositoryToolsPanel RepositoryPath="@_path" Shown="_shown" OnShowAgent="ShowTab" OnStartAgent="StartAgentAsync" OnOpenGit="OpenGit"
-                          OnOpenTerminal="StartTerminal" />
+                          OnOpenTerminal="StartTerminal" OnRunCommand="StartCommandTerminal" />
     <div class="workspace-main">
         @* The repository's own git graph is always the first tab, and the last opens the New menu. The tabs between
            them can be moved. *@
@@ -221,6 +222,21 @@
         catch (Exception ex) when (ex is IOException or System.Runtime.InteropServices.ExternalException)
         {
             _startError = $"Couldn't start a terminal. {ex.Message}";
+        }
+    }
+
+    // Runs a repository tool's command in a terminal of its own, named after the tool.
+    private void StartCommandTerminal(ToolEntry entry)
+    {
+        _startError = null;
+        try
+        {
+            var workspace = StandaloneRepository.WorkspaceOf(_path);
+            ShowTab(Terminals.StartCommand(workspace, entry.Path, entry.Tool.Name, entry.Command!));
+        }
+        catch (Exception ex) when (ex is IOException or System.Runtime.InteropServices.ExternalException)
+        {
+            _startError = $"Couldn't start {entry.Label}. {ex.Message}";
         }
     }
 

@@ -149,18 +149,25 @@ public sealed class WorkspaceTools
     /// <summary>
     /// What a Local Repository outside any workspace can be opened in: the Terminal tool's entry, then the entries of
     /// each enabled tool whose executable is found and that is offered for a repository, in the order of
-    /// <see cref="ToolSettings.Tools"/>.
+    /// <see cref="ToolSettings.Tools"/>, then the repository's own tools (see <see cref="GetRepositoryToolEntries"/>).
     /// </summary>
     /// <param name="repositoryPath">The full path of the repository's working directory.</param>
     /// <param name="settings">The Tools settings.</param>
+    /// <param name="repositoryTools">The tools the repository's own file defines, or <c>null</c> for none.</param>
     /// <remarks>It reads the repository's folders to find files.</remarks>
-    public IReadOnlyList<ToolEntry> GetEntriesForRepository(string repositoryPath, ToolSettings settings)
+    public IReadOnlyList<ToolEntry> GetEntriesForRepository(
+        string repositoryPath,
+        ToolSettings settings,
+        RepositoryToolsFile? repositoryTools = null)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(repositoryPath);
         ArgumentNullException.ThrowIfNull(settings);
 
         var workspace = StandaloneRepository.WorkspaceOf(repositoryPath);
-        return GetEntries(workspace, workspace.Repositories[0], settings);
+        var repository = workspace.Repositories[0];
+        return repositoryTools is null
+            ? GetEntries(workspace, repository, settings)
+            : [.. GetEntries(workspace, repository, settings), .. GetRepositoryToolEntries(workspace, repository, repositoryTools)];
     }
 
     /// <summary>

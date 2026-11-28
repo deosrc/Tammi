@@ -190,7 +190,7 @@ else
                         <ul class="side-panel-list">
                             @foreach (var item in _toolItems)
                             {
-                                <SidePanelListItem @key="item" Hint="@ToolHint(item)"
+                                <SidePanelListItem @key="item" Hint="@item.Hint"
                                                    HasMenu="item.DefaultEntry is null" Pulse="PulseOf(item)"
                                                    OnClick="e => OnToolClicked(item, e)"
                                                    OnContextMenu="e => OpenToolMenu(item, e)"
@@ -592,14 +592,6 @@ else
             _checkingRepositoryToolFiles = false;
         }
     }
-
-    // A tool's tooltip: a repository tool's command, the file a file tool opens when it has only one, or its name.
-    private static string ToolHint(ToolItem item) => item.Entries[0] switch
-    {
-        { Command: { } command } => $"{item.Label}: {command}",
-        _ when item.Tool.Kind == ToolKind.File && item.DefaultEntry is { } only => only.Path,
-        _ => item.Label,
-    };
 
     private void OnToolClicked(ToolItem item, MouseEventArgs e)
     {

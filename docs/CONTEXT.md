@@ -867,9 +867,10 @@ are left to other tools for now.
   `setsid`), without Tammi's terminal or output. On Windows, a batch file (e.g. a launcher script on the search path)
   runs without a console window. A file tool starts in the file's folder, and a folder tool in its folder.
 - **Repository tools** are commands a repository defines for itself, in `.tammi/tools.jsonc` in its own folder, e.g.
-  to build, test or run it. They're offered in the Workspace View when the repository is in the workspace (not in the
-  Repositories Tab), after the other tools, and in the repository card's **Tools** submenu. They're only offered for
-  their own repository, and can't be enabled, disabled or changed in Settings: the file is the repository's.
+  to build, test or run it. They're offered in the Workspace View when the repository is in the workspace, after the
+  other tools, and in the repository card's **Tools** submenu, and in the Tools section of a repository's tab opened
+  from the Repositories Tab. They're only offered for their own repository, and can't be enabled, disabled or changed
+  in Settings: the file is the repository's.
   - The file is JSON, with comments and trailing commas allowed, and its setting names are matched ignoring case:
 
     ```jsonc
@@ -886,7 +887,7 @@ are left to other tools for now.
       ]
     }
     ```
-  - **Launch:** `terminal` opens a terminal tab in the Workspace View, named after the tool, in its working directory,
+  - **Launch:** `terminal` opens a terminal tab (in the Workspace View, or the repository's tab), named after the tool, in its working directory,
     and types the command into the terminal shell once the shell has started (when it first writes, e.g. its prompt,
     or after five seconds), followed by Enter. The shell stays open when the command ends. `shell` runs the command in
     the background, without a window or output, with `/bin/sh -c` on Linux or PowerShell's `-Command` on Windows
@@ -901,8 +902,10 @@ are left to other tools for now.
     for the same platform) is left out, and the Tools section shows what's wrong under the tools, for each repository
     with problems. A setting Tammi doesn't know is reported but the tool is still offered. A file that isn't valid JSON
     offers no tools, and says so. A missing file is not a problem.
-  - The file is read when the tools are worked out, and again whenever something in the repository changes (as seen
-    by its git status), so editing it or checking out a branch that changes it updates the tools.
+  - The file is read when the tools are worked out, and again when it may have changed, so editing it or checking out
+    a branch that changes it updates the tools. In a workspace, that's whenever something in the repository changes
+    (as seen by its git status). A repository's tab watches the repository's own folder (not its subfolders) and its
+    `.tammi` folder.
 - The entries are worked out when the workspace's tab opens, and again when the workspace or the settings change.
 
 ## Agents

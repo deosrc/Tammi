@@ -630,6 +630,30 @@ public sealed class WorkspaceToolsTests : IDisposable
     }
 
     [Fact]
+    public void GetEntriesForRepository_WithRepositoryTools_AddsThemAfterTheOthers()
+    {
+        var file = new RepositoryToolsFile([new RepositoryTool("Test", "npm test")], []);
+
+        var entries = CreateTools().GetEntriesForRepository(ApiFolder, Custom(Editor), file);
+
+        Assert.Equal(["Terminal", "Editor", "Test"], entries.Select(entry => entry.Label));
+        Assert.Equal("npm test", entries[^1].Command);
+        Assert.Equal(ApiFolder, entries[^1].Path);
+    }
+
+    [Fact]
+    public void ToolItemHint_ShowsARepositoryToolsCommand()
+    {
+        var file = new RepositoryToolsFile([new RepositoryTool("Test", "npm test")], []);
+        var tools = CreateTools();
+        var entries = tools.GetEntriesForRepository(ApiFolder, Custom(Editor), file);
+
+        var items = WorkspaceTools.GroupByTool(Custom(Editor).Tools, [], [entries]);
+
+        Assert.Equal(["Terminal", "Editor", "Test: npm test"], items.Select(item => item.Hint));
+    }
+
+    [Fact]
     public void GroupByTool_RepositoryTools_FollowTheOthers_EachRepositorysOwn()
     {
         var settings = Custom(Editor);

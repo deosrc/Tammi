@@ -1,6 +1,7 @@
 @implements IDisposable
 @using Deosrc.Tammi.Core.Agents
 @using Deosrc.Tammi.Core.Git
+@using Deosrc.Tammi.Core.Platform
 @using Deosrc.Tammi.Core.Settings
 @using Deosrc.Tammi.Core.Tools
 @inject WorkspaceTools Tools
@@ -10,6 +11,7 @@
 @inject WorkspaceTabs WorkspaceTabs
 @inject IGitRepositoryReader Reader
 @inject IGitCli Git
+@inject IFileSystemWatchService WatchService
 @inject NavigationManager Navigation
 
 @* The side panel of a git tab opened outside any workspace, laid out like the Workspace View's: the workspaces that use
@@ -118,7 +120,7 @@
                 <ul class="side-panel-list">
                     @foreach (var item in _items)
                     {
-                        <SidePanelListItem @key="item.Tool" Hint="@(item.Tool.Kind == ToolKind.File && item.DefaultEntry is { } only ? only.Path : item.Label)"
+                        <SidePanelListItem @key="item.Tool" Hint="@item.Hint"
                                            HasMenu="item.DefaultEntry is null" Pulse="PulseOf(item)"
                                            OnClick="e => OnToolClicked(item, e)"
                                            OnContextMenu="e => OpenToolMenu(item, e)"
@@ -128,6 +130,12 @@
                         </SidePanelListItem>
                     }
                 </ul>
+            }
+            @if (_toolsFile.Problems.Count > 0)
+            {
+                <p class="warning">
+                    <CopyOnClick>@($"{RepositoryToolsFile.RelativePath}: {string.Join(" ", _toolsFile.Problems)}")</CopyOnClick>
+                </p>
             }
             @if (_error is not null)
             {
@@ -187,6 +195,11 @@
     private string? _error;
     private string? _loadedPath;
     private bool _toolsLoaded;
+
+    // The tools the repository defines in its .tammi/tools.jsonc, and what's wrong with the file, and the watch that
+    // reads it again when it changes.
+    private RepositoryToolsFile _toolsFile = RepositoryToolsFile.None;
+    private RepositoryToolsFileWatch? _toolsFileWatch;
     private int _toolUpdates;
     private int _relatedUpdates;
     private bool _disposed;
@@ -227,6 +240,12 @@
     [Parameter]
     public EventCallback OnOpenTerminal { get; set; }
 
+    /// <summary>
+    /// Runs a repository tool's command (see <see cref="ToolEntry.Command"/>) in a terminal, as a secondary tab.
+    /// </summary>
+    [Parameter]
+    public EventCallback<ToolEntry> OnRunCommand { get; set; }
+
     protected override void OnInitialized()
     {
         SettingsStore.Changed += OnSettingsChanged;
@@ -239,6 +258,8 @@
         {
             _loadedPath = RepositoryPath;
             _related = Related.Loading;
+            _toolsFileWatch?.Dispose();
+            _toolsFileWatch = new RepositoryToolsFileWatch(WatchService, RepositoryPath, OnToolsFileChanged);
             await Task.WhenAll(UpdateRelatedAsync(), UpdateToolsAsync());
         }
     }
@@ -246,11 +267,23 @@
     public void Dispose()
     {
         _disposed = true;
+        _toolsFileWatch?.Dispose();
         SettingsStore.Changed -= OnSettingsChanged;
         WorkspaceStore.Changed -= OnWorkspacesChanged;
     }
 
     private void OnSettingsChanged() => _ = InvokeAsync(UpdateToolsAsync);
+
+    // The repository's tools are only worked out again if its file has changed.
+    private void OnToolsFileChanged() => _ = InvokeAsync(async () =>
+    {
+        var path = RepositoryPath;
+        var file = await Task.Run(() => RepositoryToolsFile.Read(path));
+        if (!_disposed && path == RepositoryPath && !Equals(file, _toolsFile))
+        {
+            await UpdateToolsAsync();
+        }
+    });
 
     private void OnWorkspacesChanged() => _ = InvokeAsync(UpdateRelatedAsync);
 
@@ -337,11 +370,17 @@
         var update = ++_toolUpdates;
         var path = RepositoryPath;
         var settings = SettingsStore.Current.Tools;
-        var entries = await Task.Run(() => Tools.GetEntriesForRepository(path, settings));
+        var (entries, file) = await Task.Run(() =>
+        {
+            var file = RepositoryToolsFile.Read(path);
+            return (Tools.GetEntriesForRepository(path, settings, file), file);
+        });
         if (update != _toolUpdates || _disposed)
         {
             return;
         }
+
+        _toolsFile = file;
 
         UpdateItems(entries);
         _toolsLoaded = true;
@@ -420,6 +459,13 @@
     private async Task OpenTool(ToolEntry entry)
     {
         _error = null;
+        if (entry.OpensTerminal && entry.Command is not null)
+        {
+            // A repository tool's command runs in a terminal of its own, as a secondary tab.
+            await OnRunCommand.InvokeAsync(entry);
+            return;
+        }
+
         if (entry.OpensTerminal)
         {
             // Terminals open as a secondary tab of the repository's tab.

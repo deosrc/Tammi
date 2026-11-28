@@ -31,6 +31,17 @@ public sealed record ToolItem(
         : Entries;
 
     /// <summary>
+    /// The item's tooltip: a repository tool's name and command, the file a file tool opens when it has only one, or
+    /// its name.
+    /// </summary>
+    public string Hint => Entries[0] switch
+    {
+        { Command: { } command } => $"{Label}: {command}",
+        _ when Tool.Kind == ToolKind.File && DefaultEntry is { } only => only.Path,
+        _ => Label,
+    };
+
+    /// <summary>
     /// The entry that launching the item opens without asking where, or <c>null</c> when the user picks from the menu.
     /// That's its only place, or, for a folder tool in a workspace with one repository, the one the single repository
     /// setting prefers: the repository or the Workspace Folder. With several places, there's none.
