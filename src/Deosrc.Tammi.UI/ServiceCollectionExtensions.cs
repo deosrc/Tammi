@@ -80,6 +80,7 @@ public static class ServiceCollectionExtensions
         services.AddSingleton<IGitDiffs>(services => new GitDiffs(services.GetRequiredService<IGitRepositoryReader>(), services.GetRequiredService<IGitCli>()));
         services.AddSingleton<IGitTags>(services => new GitTags(services.GetRequiredService<IGitCli>()));
         services.AddSingleton<IGitBranches>(services => new GitBranches(services.GetRequiredService<IGitCli>()));
+        services.AddSingleton<IGitHooks>(services => new GitHooks(services.GetRequiredService<IGitCli>()));
         services.AddSingleton<IGitWorktreeService, GitWorktreeService>();
         services.AddSingleton(services => new IntegrationManager(
             services.GetRequiredService<ISettingsStore>(),
@@ -116,6 +117,7 @@ public static class ServiceCollectionExtensions
         services.AddSingleton<WorkspaceAgents>();
         services.AddSingleton<WorkspaceGitGraphs>();
         services.AddSingleton<WorkspaceHistoryTabs>();
+        services.AddSingleton<GitHookTabs>();
         services.AddSingleton<WorkspaceTabRestorer>();
         services.AddSingleton<WorkspaceViewState>();
         services.AddSingleton<RepositoryListState>();

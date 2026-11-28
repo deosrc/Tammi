@@ -29,7 +29,8 @@ link to it instead. When you remove a library, remove its entry and any license 
 
 The UI uses Fluent UI Blazor components and Fluent icons, styled with Fluent's tokens (`--colorNeutral*`, `--spacing*`,
 `--fontSize*`). Keep custom markup only where Fluent can't do what's needed, and say why in a comment (e.g. the git
-graph's virtualised commit table, its branch and tag labels, the splitters, the xterm.js terminal and brand logos).
+graph's virtualised commit table, its branch and tag labels, the splitters, the xterm.js terminal, the Monaco code
+editor and brand logos).
 
 - Reuse the shared components rather than building another: `SidePanel`, `SidePanelSection`, `SidePanelCard`,
   `SidePanelListItem`, `PanelMessage` (errors and confirmations in a panel), `PointMenu` (menus opened at the pointer,
