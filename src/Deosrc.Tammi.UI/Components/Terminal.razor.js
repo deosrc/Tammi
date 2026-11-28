@@ -78,6 +78,7 @@ export function create(element, dotNet, options) {
   // xterm.js sends key ups too, and the program would get the release of a key it never saw pressed.
   const handledKeys = new Set();
   terminal.attachCustomKeyEventHandler(event => {
+    fixKeyName(event);
     if (event.type === 'keyup' && handledKeys.delete(event.code)) {
       return false;
     }
@@ -151,6 +152,19 @@ export function create(element, dotNet, options) {
       terminal.dispose();
     },
   };
+}
+
+/**
+ * Gives a key the name that xterm.js expects, where the web view doesn't. WebKitGTK (the Linux web view) names
+ * Shift+Tab 'Unidentified', because GTK makes it a different key (ISO_Left_Tab). Legacy input goes by the key code and
+ * still sends it, but the kitty keyboard protocol goes by the name, so xterm.js sent nothing for it and left the
+ * browser to move the focus out of the terminal. Claude Code uses the protocol, and Shift+Tab to switch modes.
+ */
+function fixKeyName(event) {
+  if (event.key === 'Unidentified' && event.code === 'Tab') {
+    // A property of the event itself hides the read-only one it inherits.
+    Object.defineProperty(event, 'key', { value: 'Tab' });
+  }
 }
 
 /**
