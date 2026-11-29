@@ -1,7 +1,8 @@
 namespace Deosrc.Tammi.Core.Tools;
 
 /// <summary>
-/// How a repository tool (see <see cref="RepositoryTool"/>) runs its command.
+/// How a repository tool (see <see cref="RepositoryTool"/>) runs its command: its <c>type</c> in
+/// <c>.tammi/tools.jsonc</c>, written in lower case (<c>terminal</c> or <c>shell</c>).
 /// </summary>
 public enum RepositoryToolLaunch
 {

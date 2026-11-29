@@ -10,7 +10,7 @@ namespace Deosrc.Tammi.Core.Tools;
 /// <remarks>
 /// The file is JSON with comments and trailing commas allowed. Its <c>tools</c> list has an object for each tool, with
 /// its <c>name</c> and <c>command</c>, and optionally its <c>workingDirectory</c> (relative to the repository's folder),
-/// <c>launch</c> (<c>terminal</c> or <c>shell</c>), <c>os</c> and <c>architecture</c> (each a name or a list of them).
+/// <c>type</c> (<c>terminal</c> or <c>shell</c>, see <see cref="RepositoryToolLaunch"/>), <c>os</c> and <c>architecture</c> (each a name or a list of them).
 /// Names are matched ignoring case. A tool with a mistake is left out, and the mistake is listed in
 /// <see cref="Problems"/>, so the others are still offered.
 /// </remarks>
@@ -39,7 +39,7 @@ public sealed record RepositoryToolsFile(IReadOnlyList<RepositoryTool> Tools, IR
         AllowTrailingCommas = true,
     };
 
-    private static readonly string[] KnownSettings = ["name", "command", "workingDirectory", "launch", "os", "architecture"];
+    private static readonly string[] KnownSettings = ["name", "command", "workingDirectory", "type", "os", "architecture"];
 
     /// <summary>
     /// The file's full path in a repository.
@@ -254,7 +254,7 @@ public sealed record RepositoryToolsFile(IReadOnlyList<RepositoryTool> Tools, IR
 
     private static RepositoryToolLaunch ReadLaunch(JsonElement element, string label, List<string> problems)
     {
-        if (Property(element, "launch") is not { } property || property.ValueKind == JsonValueKind.Null)
+        if (Property(element, "type") is not { } property || property.ValueKind == JsonValueKind.Null)
         {
             return RepositoryToolLaunch.Terminal;
         }
@@ -268,7 +268,7 @@ public sealed record RepositoryToolsFile(IReadOnlyList<RepositoryTool> Tools, IR
             }
         }
 
-        problems.Add($"{label}'s \"launch\" needs to be \"terminal\" or \"shell\".");
+        problems.Add($"{label}'s \"type\" needs to be \"terminal\" or \"shell\".");
         return RepositoryToolLaunch.Terminal;
     }
 

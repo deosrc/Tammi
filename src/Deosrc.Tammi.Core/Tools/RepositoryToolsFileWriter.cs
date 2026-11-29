@@ -293,7 +293,7 @@ public static class RepositoryToolsFileWriter
 
             if (tool.Launch != RepositoryToolLaunch.Terminal)
             {
-                writer.WriteString("launch", tool.Launch.ToString().ToLowerInvariant());
+                writer.WriteString("type", tool.Launch.ToString().ToLowerInvariant());
             }
 
             WriteNames(writer, "os", tool.OperatingSystems);

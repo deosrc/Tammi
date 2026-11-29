@@ -880,14 +880,14 @@ are left to other tools for now.
           "name": "Run the API",              // required
           "command": "dotnet run",            // required: as typed into a shell
           "workingDirectory": "src/Api",      // optional: relative to the repository's folder (the default)
-          "launch": "terminal",               // optional: "terminal" (the default) or "shell"
+          "type": "terminal",                 // optional: "terminal" (the default) or "shell"
           "os": ["linux", "windows"],         // optional: "linux", "macos", "windows", one or a list (default: all)
           "architecture": "x64"               // optional: e.g. "x64" or "arm64", one or a list (default: all)
         }
       ]
     }
     ```
-  - **Launch:** `terminal` opens a terminal tab (in the Workspace View, or the repository's tab), named after the tool, in its working directory,
+  - **Type:** `terminal` opens a terminal tab (in the Workspace View, or the repository's tab), named after the tool, in its working directory,
     and types the command into the terminal shell once the shell has started (when it first writes, e.g. its prompt,
     or after five seconds), followed by Enter. The shell stays open when the command ends. `shell` runs the command in
     the background, without a window or output, with `/bin/sh -c` on Linux or PowerShell's `-Command` on Windows
@@ -897,7 +897,7 @@ are left to other tools for now.
   - In a workspace with several repositories, the Tools section adds the repository's folder name to each repository
     tool's name, e.g. `Build (api)`. Its tooltip shows the command, and its icon is the generic terminal icon
     (`terminal`) or application icon (`shell`).
-  - A working directory must stay inside the repository. A tool with a mistake (no name or command, an unknown launch,
+  - A working directory must stay inside the repository. A tool with a mistake (no name or command, an unknown type,
     operating system or architecture, a working directory outside the repository, or the same name as an earlier tool
     for the same platform) is left out, and the Tools section shows what's wrong under the tools, for each repository
     with problems. A setting Tammi doesn't know is reported but the tool is still offered. A file that isn't valid JSON
@@ -911,7 +911,7 @@ are left to other tools for now.
     `arm64` and `arm`) it's for. It keeps what's written while other tabs are shown.
     - The working directory is checked as it's typed or chosen, and the field says under it if it's absolute or
       outside the repository. The tool can't be added until it's fixed.
-    - **Kind of program** sets the launch: a **command-line program** (e.g. a build, the tests or a dev server) runs in
+    - **Kind of program** sets the type: a **command-line program** (e.g. a build, the tests or a dev server) runs in
       a terminal tab (`terminal`), and ends when the tab is closed or Tammi exits; a **desktop app** (e.g. an editor)
       runs detached from Tammi (`shell`), so it stays open when Tammi exits.
     - The operating systems and architectures are tick boxes, all ticked at first, as a tool is offered on every one

@@ -46,7 +46,7 @@ public sealed class RepositoryToolsFileWriterTests : IDisposable
         var text = RepositoryToolsFileWriter.AddTo(null, tool);
 
         Assert.Contains("\"workingDirectory\": \"web\"", text, StringComparison.Ordinal);
-        Assert.Contains("\"launch\": \"shell\"", text, StringComparison.Ordinal);
+        Assert.Contains("\"type\": \"shell\"", text, StringComparison.Ordinal);
         Assert.Contains("\"os\": \"linux\"", text, StringComparison.Ordinal);
         Assert.Contains("\"architecture\": [", text, StringComparison.Ordinal);
         Assert.Equal(tool, Assert.Single(RepositoryToolsFile.Parse(text).Tools));

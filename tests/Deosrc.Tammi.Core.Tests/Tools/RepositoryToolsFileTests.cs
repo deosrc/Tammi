@@ -37,7 +37,7 @@ public sealed class RepositoryToolsFileTests : IDisposable
                   "name": "Run the API",
                   "command": "dotnet run",
                   "workingDirectory": "src/Api/",
-                  "launch": "shell",
+                  "type": "shell",
                   "os": ["Linux", "windows"],
                   "architecture": "X64", /* one name or a list */
                 },
@@ -70,7 +70,7 @@ public sealed class RepositoryToolsFileTests : IDisposable
     public void Parse_MatchesSettingNamesIgnoringCase()
     {
         var tool = Assert.Single(RepositoryToolsFile.Parse(
-            """{ "Tools": [ { "NAME": "Test", "Command": "npm test", "launch": "Terminal" } ] }""").Tools);
+            """{ "Tools": [ { "NAME": "Test", "Command": "npm test", "type": "Terminal" } ] }""").Tools);
 
         Assert.Equal("Test", tool.Name);
     }
@@ -105,7 +105,7 @@ public sealed class RepositoryToolsFileTests : IDisposable
                 { "command": "make" },
                 { "name": "No command" },
                 { "name": "Good", "command": "make" },
-                { "name": "Bad launch", "command": "make", "launch": "window" },
+                { "name": "Bad type", "command": "make", "type": "window" },
                 { "name": "Bad OS", "command": "make", "os": "beos" },
                 { "name": "Bad architecture", "command": "make", "architecture": ["x64", "z80"] },
                 { "name": "Outside", "command": "make", "workingDirectory": "src/../.." },
@@ -120,7 +120,7 @@ public sealed class RepositoryToolsFileTests : IDisposable
             [
                 "Tool 1 needs a \"name\".",
                 "The tool \"No command\" needs a \"command\".",
-                "The tool \"Bad launch\"'s \"launch\" needs to be \"terminal\" or \"shell\".",
+                "The tool \"Bad type\"'s \"type\" needs to be \"terminal\" or \"shell\".",
             ],
             file.Problems.Take(3));
         Assert.Contains("The tool \"Bad OS\"'s \"os\" needs to be one of \"linux\", \"macos\", \"windows\", or a list of them.", file.Problems);
