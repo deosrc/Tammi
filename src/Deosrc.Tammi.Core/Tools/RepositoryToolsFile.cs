@@ -198,36 +198,58 @@ public sealed record RepositoryToolsFile(IReadOnlyList<RepositoryTool> Tools, IR
             return null;
         }
 
-        var path = property.GetString()!.Trim();
+        var problem = CheckWorkingDirectory(property.GetString()!, out var normalized);
+        if (problem is not null)
+        {
+            problems.Add($"{label}'s \"workingDirectory\" {problem}.");
+        }
+
+        return normalized;
+    }
+
+    /// <summary>
+    /// Checks a tool's working directory: it has to be relative to the repository's folder, and stay inside it.
+    /// </summary>
+    /// <param name="path">The working directory, as written.</param>
+    /// <param name="normalized">
+    /// The working directory with <c>.</c> and <c>..</c> worked out and <c>/</c> between folders, or <c>null</c> for the
+    /// repository's folder or a working directory that isn't allowed.
+    /// </param>
+    /// <returns>
+    /// What's wrong with it, to follow its name (e.g. <c>needs to be inside the repository</c>), or <c>null</c> if it's
+    /// allowed.
+    /// </returns>
+    public static string? CheckWorkingDirectory(string path, out string? normalized)
+    {
+        ArgumentNullException.ThrowIfNull(path);
+        normalized = null;
+        path = path.Trim();
         if (Path.IsPathRooted(path) || (path.Length >= 2 && path[1] == ':'))
         {
-            problems.Add($"{label}'s \"workingDirectory\" needs to be relative to the repository's folder.");
-            return null;
+            return "needs to be relative to the repository's folder";
         }
 
         // Each ".." has to stay inside the repository.
-        var depth = 0;
         var parts = new List<string>();
         foreach (var part in path.Split(['/', '\\'], StringSplitOptions.RemoveEmptyEntries))
         {
             if (part == "..")
             {
-                if (--depth < 0)
+                if (parts.Count == 0)
                 {
-                    problems.Add($"{label}'s \"workingDirectory\" needs to be inside the repository.");
-                    return null;
+                    return "needs to be inside the repository";
                 }
 
                 parts.RemoveAt(parts.Count - 1);
             }
             else if (part != ".")
             {
-                depth++;
                 parts.Add(part);
             }
         }
 
-        return parts.Count == 0 ? null : string.Join('/', parts);
+        normalized = parts.Count == 0 ? null : string.Join('/', parts);
+        return null;
     }
 
     private static RepositoryToolLaunch ReadLaunch(JsonElement element, string label, List<string> problems)

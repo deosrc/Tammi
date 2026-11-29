@@ -153,6 +153,18 @@ public sealed class RepositoryToolsFileTests : IDisposable
         Assert.Equal(expected, Assert.Single(file.Tools).WorkingDirectory);
     }
 
+    [Theory]
+    [InlineData("src/Api", null, "src/Api")]
+    [InlineData("", null, null)]
+    [InlineData("../web", "needs to be inside the repository", null)]
+    [InlineData("/etc", "needs to be relative to the repository's folder", null)]
+    [InlineData("C:\\work", "needs to be relative to the repository's folder", null)]
+    public void CheckWorkingDirectory_SaysWhatsWrong(string path, string? problem, string? normalized)
+    {
+        Assert.Equal(problem, RepositoryToolsFile.CheckWorkingDirectory(path, out var result));
+        Assert.Equal(normalized, result);
+    }
+
     [Fact]
     public void Parse_SameNameForDifferentPlatforms_IsAllowed()
     {

@@ -902,6 +902,29 @@ are left to other tools for now.
     for the same platform) is left out, and the Tools section shows what's wrong under the tools, for each repository
     with problems. A setting Tammi doesn't know is reported but the tool is still offered. A file that isn't valid JSON
     offers no tools, and says so. A missing file is not a problem.
+  - **Adding a tool:** the Tools section's **+** button (in the Workspace View and a repository's tab) opens a menu of
+    **Repository Tool** and **Global Tool**. Global Tool goes to Settings → Tools, where custom tools are added.
+    Repository Tool opens the **New Repository Tool** tab (one per workspace or repository's tab, closed with its ×
+    like any tab), unless the workspace has no repositories. Its form has the repository (when the workspace has
+    several), the name, the command, the working directory (typed, or chosen with the system's folder dialog from the
+    **Choose…** button in the field), the kind of program, and the operating systems and architectures (`x64`, `x86`,
+    `arm64` and `arm`) it's for. It keeps what's written while other tabs are shown.
+    - The working directory is checked as it's typed or chosen, and the field says under it if it's absolute or
+      outside the repository. The tool can't be added until it's fixed.
+    - **Kind of program** sets the launch: a **command-line program** (e.g. a build, the tests or a dev server) runs in
+      a terminal tab (`terminal`), and ends when the tab is closed or Tammi exits; a **desktop app** (e.g. an editor)
+      runs detached from Tammi (`shell`), so it stays open when Tammi exits.
+    - The operating systems and architectures are tick boxes, all ticked at first, as a tool is offered on every one
+      unless it says otherwise. At least one stays ticked: unticking the last ticks them all again. With all ticked,
+      the file names none, so the tool is offered on every one, including those the form doesn't list.
+    - **Add Tool** adds the tool to the repository's file, creating the file (and `.tammi/`) if it doesn't exist, then
+      closes the tab, and the Tools section lists it. The tool goes after the last one in the list, indented like it,
+      with only the settings that aren't defaults, and the rest of the file (comments, layout, line endings and a byte
+      order mark) is kept. A file with no `tools` list gets one.
+    - It isn't added, and the form says why, if the file isn't valid JSON or isn't an object with a `tools` list, or
+      if the tool would have a problem (e.g. the name of another tool for the same platform), as the file is checked
+      as it would be read.
+    - The form says the file is the repository's, and that committing it shares the tool.
   - The file is read when the tools are worked out, and again when it may have changed, so editing it or checking out
     a branch that changes it updates the tools. In a workspace, that's whenever something in the repository changes
     (as seen by its git status). A repository's tab watches the repository's own folder (not its subfolders) and its

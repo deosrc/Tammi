@@ -1,10 +1,25 @@
+// The tools Tammi offers when this repository is in a workspace.
 {
   "tools": [
     {
       "name": "Switch linux instance",
       "command": "./scripts/switch-linux-instance.sh",
-      "launch": "terminal",
-      "os": ["linux"]
+      "os": "linux"
+    },
+    {
+      "name": "test",
+      "command": "test",
+      "workingDirectory": "sdfsfd",
+      "launch": "shell",
+      "os": [
+        "linux",
+        "macos"
+      ],
+      "architecture": [
+        "arm",
+        "x64",
+        "x86"
+      ]
     }
   ]
 }

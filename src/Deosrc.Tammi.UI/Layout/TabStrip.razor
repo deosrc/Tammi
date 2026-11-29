@@ -7,6 +7,7 @@
 @inject NewWorkspaceTabState NewWorkspaceTabState
 @inject WorkspaceGitGraphs GitGraphs
 @inject Deosrc.Tammi.Core.Terminals.WorkspaceTerminals Terminals
+@inject NewRepositoryToolTabs NewToolTabs
 @inject MainTabOrder TabOrder
 @inject NavigationManager Navigation
 @inject Deosrc.Tammi.UI.Workspaces.WorkspaceViewState ViewState
@@ -162,10 +163,12 @@
     private void CloseRepositoryGraph(WorkspaceGitGraph graph)
     {
         var wasShown = IsRepositoryShown(graph.Path);
-        // Closes everything in the tab: its graphs, and the terminals, which end their shells.
+        // Closes everything in the tab: its graphs, its terminals (which ends their shells), its agents and its New Repository
+        // Tool tab.
         GitGraphs.CloseAll(graph.WorkspaceId);
         _ = Terminals.CloseAllAsync(graph.WorkspaceId);
         _ = Agents.CloseAllAsync(graph.WorkspaceId);
+        NewToolTabs.CloseAll(graph.WorkspaceId);
         if (wasShown)
         {
             Navigation.NavigateTo(AppRoutes.Repositories);

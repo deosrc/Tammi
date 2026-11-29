@@ -11,6 +11,7 @@
 @inject WorkspaceAgents Agents
 @inject WorkspaceGitGraphs GitGraphs
 @inject WorkspaceHistoryTabs HistoryTabs
+@inject NewRepositoryToolTabs NewToolTabs
 @inject WorkspaceTabRestorer TabRestorer
 @inject MainAreaTabArrangement TabArrangement
 @inject ISettingsStore SettingsStore
@@ -176,6 +177,12 @@ else
                     </ChildContent>
                 </SidePanelSection>
                 <SidePanelSection Flush="true" Title="Tools" Count="@_toolItems.Count">
+                    <Actions>
+                        <FluentButton Appearance="ButtonAppearance.Transparent" Size="ButtonSize.Small" IconOnly="true"
+                                      IconStart="@(new Icons.Regular.Size16.Add())" Title="Add a tool"
+                                      aria-label="Add tool" aria-haspopup="menu" OnClick="OpenAddToolMenu" />
+                    </Actions>
+                    <ChildContent>
                     @if (_toolItems.Count == 0)
                     {
                         <p class="placeholder">
@@ -209,6 +216,7 @@ else
                             </CopyOnClick>
                         </p>
                     }
+                    </ChildContent>
                 </SidePanelSection>
             </ChildContent>
             <Footer>
@@ -248,6 +256,12 @@ else
             else if (_shown is WorkspaceHistoryTab && _listing?.Workspace is { } historyWorkspace)
             {
                 <WorkspaceHistoryView Workspace="historyWorkspace" OnShow="ShowTab" />
+            }
+            else if (_shown is NewRepositoryToolTab newTool && _listing?.Workspace is { } newToolWorkspace)
+            {
+                <NewRepositoryToolView @key="newTool" Workspace="newToolWorkspace" Tab="newTool"
+                                       OnAdded="_ => OnRepositoryToolAddedAsync(newTool)"
+                                       OnCancel="() => CloseTabAsync(newTool)" />
             }
             else if (_shown is WorkspaceGitGraph shownGraph)
             {
@@ -365,6 +379,7 @@ else
         Agents.Changed += OnMainAreaTabsChanged;
         GitGraphs.Changed += OnMainAreaTabsChanged;
         HistoryTabs.Changed += OnMainAreaTabsChanged;
+        NewToolTabs.Changed += OnMainAreaTabsChanged;
         SettingsStore.Changed += OnToolsChanged;
     }
 
@@ -423,6 +438,7 @@ else
         Agents.Changed -= OnMainAreaTabsChanged;
         GitGraphs.Changed -= OnMainAreaTabsChanged;
         HistoryTabs.Changed -= OnMainAreaTabsChanged;
+        NewToolTabs.Changed -= OnMainAreaTabsChanged;
         SettingsStore.Changed -= OnToolsChanged;
         SetGitStatus(null);
         SetTasks(null);
@@ -858,7 +874,8 @@ else
         // In the order they started or opened, unless the user has moved them.
         _tabs = TabArrangement.Arrange(WorkspaceId, Terminals.For(WorkspaceId).Concat<IMainAreaTab>(Agents.For(WorkspaceId))
             .Concat(GitGraphs.For(WorkspaceId))
-            .Concat(HistoryTabs.For(WorkspaceId)));
+            .Concat(HistoryTabs.For(WorkspaceId))
+            .Concat(NewToolTabs.For(WorkspaceId)));
 
         // The tab the address names, or the dashboard if it names none or the tab isn't open.
         _shown = TabId is null ? null : _tabs.FirstOrDefault(tab => tab.Id == TabId);
@@ -911,6 +928,7 @@ else
         },
         WorkspaceTerminal => IconOf(new Icons.Regular.Size20.WindowConsole()),
         WorkspaceHistoryTab => IconOf(new Icons.Regular.Size16.History()),
+        NewRepositoryToolTab => IconOf(new Icons.Regular.Size16.Wrench()),
         WorkspaceGitGraph => IconOf(new Icons.Regular.Size16.BranchFork()),
         _ => null,
     };
@@ -1017,6 +1035,7 @@ else
             WorkspaceTerminal terminal => Terminals.CloseAsync(terminal),
             WorkspaceGitGraph graph => CloseGraph(graph),
             WorkspaceHistoryTab history => CloseHistory(history),
+            NewRepositoryToolTab newTool => CloseNewTool(newTool),
             _ => Task.CompletedTask,
         };
         UpdateTabs();
@@ -1027,6 +1046,47 @@ else
     {
         HistoryTabs.Close(history);
         return Task.CompletedTask;
+    }
+
+    private Task CloseNewTool(NewRepositoryToolTab tab)
+    {
+        NewToolTabs.Close(tab);
+        return Task.CompletedTask;
+    }
+
+    // The Tools section's + menu: a tool for a repository, kept in its own file, or a global one, in the settings.
+    private void OpenAddToolMenu(MouseEventArgs e) => OpenContextMenu(e, "Add a tool", AddToolMenuItems());
+
+    private RenderFragment AddToolMenuItems() => __builder =>
+    {
+        <FluentMenuItem Label="Repository Tool" Disabled="@(_listing?.Workspace?.Repositories.Count is not > 0)"
+                        Title="A tool kept in a repository's .tammi/tools.jsonc, offered wherever the repository is"
+                        IconStart="@(new Icons.Regular.Size20.BranchFork())" OnClick="OpenNewRepositoryTool" />
+        <FluentMenuItem Label="Global Tool" Title="A tool kept in the settings, offered in every workspace"
+                        IconStart="@(new Icons.Regular.Size20.Settings())" OnClick="OpenToolSettings" />
+    };
+
+    // Opens the New Repository Tool tab, or shows it if it's already open.
+    private void OpenNewRepositoryTool()
+    {
+        CloseContextMenu();
+        if (_listing?.Workspace is { } workspace)
+        {
+            ShowTab(NewToolTabs.Open(workspace.Id));
+        }
+    }
+
+    private void OpenToolSettings()
+    {
+        CloseContextMenu();
+        Navigation.NavigateTo(AppRoutes.SettingsTools);
+    }
+
+    // The tool was added to its repository's file: the tab closes, and the Tools section lists it.
+    private async Task OnRepositoryToolAddedAsync(NewRepositoryToolTab tab)
+    {
+        await CloseTabAsync(tab);
+        await UpdateToolsAsync();
     }
 
     // Opens the History tab, or shows it if it's already open.

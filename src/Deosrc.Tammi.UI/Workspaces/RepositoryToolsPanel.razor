@@ -102,6 +102,12 @@
             }
         </SidePanelSection>
         <SidePanelSection Flush="true" Title="Tools" Count="@(_toolsLoaded ? _items.Count : null)">
+            <Actions>
+                <FluentButton Appearance="ButtonAppearance.Transparent" Size="ButtonSize.Small" IconOnly="true"
+                              IconStart="@(new Icons.Regular.Size16.Add())" Title="Add a tool"
+                              aria-label="Add tool" aria-haspopup="menu" OnClick="OpenAddToolMenu" />
+            </Actions>
+            <ChildContent>
             @if (!_toolsLoaded)
             {
                 <p class="placeholder">Finding tools…</p>
@@ -141,6 +147,7 @@
             {
                 <p class="error"><CopyOnClick>@_error</CopyOnClick></p>
             }
+            </ChildContent>
         </SidePanelSection>
     </ChildContent>
 </SidePanel>
@@ -155,6 +162,18 @@
                             IconStart="@(toolMenu.Item.Tool.Kind == ToolKind.File ? new Icons.Regular.Size20.Document() : new Icons.Regular.Size20.BranchFork())"
                             OnClick="() => OpenTool(toolMenu.Item, target)" />
         }
+    </PointMenu>
+}
+@if (_addToolMenu is { } addToolMenu)
+{
+    @* A tool for the repository, kept in its own file, or a global one, in the settings. *@
+    <PointMenu @key="addToolMenu" X="addToolMenu.X" Y="addToolMenu.Y" Label="Add a tool" OnClose="() => _addToolMenu = null">
+        <FluentMenuItem Label="Repository Tool"
+                        Title="A tool kept in the repository's .tammi/tools.jsonc, offered wherever the repository is"
+                        IconStart="@(new Icons.Regular.Size20.BranchFork())" OnClick="AddRepositoryToolAsync" />
+        <FluentMenuItem Label="Global Tool" Title="A tool kept in the settings, offered in every workspace"
+                        IconStart="@(new Icons.Regular.Size20.Settings())"
+                        OnClick="() => Navigation.NavigateTo(AppRoutes.SettingsTools)" />
     </PointMenu>
 }
 @if (_agentMenu is { } agentMenu)
@@ -190,6 +209,7 @@
     private static readonly TimeSpan PulseDuration = TimeSpan.FromMilliseconds(600);
 
     private AgentMenu? _agentMenu;
+    private AgentMenu? _addToolMenu;
     private IReadOnlyList<AgentDefinition> AgentDefinitions => SettingsStore.Current.Agents.Definitions;
     private Related _related = Related.Loading;
     private string? _error;
@@ -239,6 +259,12 @@
     /// </summary>
     [Parameter]
     public EventCallback OnOpenTerminal { get; set; }
+
+    /// <summary>
+    /// Opens the New Repository Tool tab, to add a tool to the repository's own file, as a secondary tab.
+    /// </summary>
+    [Parameter]
+    public EventCallback OnAddRepositoryTool { get; set; }
 
     /// <summary>
     /// Runs a repository tool's command (see <see cref="ToolEntry.Command"/>) in a terminal, as a secondary tab.
@@ -407,6 +433,14 @@
     }
 
     private void OpenNewAgentMenu(MouseEventArgs e) => _agentMenu = new AgentMenu(e.ClientX, e.ClientY);
+
+    private void OpenAddToolMenu(MouseEventArgs e) => _addToolMenu = new AgentMenu(e.ClientX, e.ClientY);
+
+    private async Task AddRepositoryToolAsync()
+    {
+        _addToolMenu = null;
+        await OnAddRepositoryTool.InvokeAsync();
+    }
 
     private async Task StartAgentAsync(AgentDefinition definition)
     {
