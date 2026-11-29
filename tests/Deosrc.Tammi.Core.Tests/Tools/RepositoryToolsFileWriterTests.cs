@@ -161,6 +161,136 @@ public sealed class RepositoryToolsFileWriterTests : IDisposable
             RepositoryToolsFileWriter.AddTo(null, Test with { WorkingDirectory = "../outside" }));
     }
 
+    private const string ThreeTools = """
+        {
+          // Tools for this repository.
+          "tools": [
+            { "name": "Build", "command": "make" }, // the usual way
+            { "name": "Test", "command": "npm test" },
+            { "name": "Run", "command": "npm start" }
+          ]
+        }
+        """;
+
+    [Fact]
+    public void ReplaceIn_WritesTheToolWhereItWas_KeepingTheRest()
+    {
+        var result = RepositoryToolsFileWriter.ReplaceIn(ThreeTools, Test, Test with { Command = "npm run test" });
+
+        Assert.Equal(
+            """
+            {
+              // Tools for this repository.
+              "tools": [
+                { "name": "Build", "command": "make" }, // the usual way
+                {
+                  "name": "Test",
+                  "command": "npm run test"
+                },
+                { "name": "Run", "command": "npm start" }
+              ]
+            }
+            """,
+            result);
+    }
+
+    [Fact]
+    public void ReplaceIn_RenameToAnotherToolsName_Throws()
+    {
+        var exception = Assert.Throws<RepositoryToolsFileException>(() =>
+            RepositoryToolsFileWriter.ReplaceIn(ThreeTools, Test, Test with { Name = "Build" }));
+
+        Assert.Contains("more than one tool named \"Build\"", exception.Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void ReplaceIn_ToolNotInTheFile_Throws()
+    {
+        var exception = Assert.Throws<RepositoryToolsFileException>(() =>
+            RepositoryToolsFileWriter.ReplaceIn(ThreeTools, Test with { Command = "jest" }, Test));
+
+        Assert.Equal("The file doesn't have the tool \"Test\" as it was. It may have been changed since it was read.", exception.Message);
+    }
+
+    [Fact]
+    public void RemoveFrom_MiddleTool_TakesItsLine()
+    {
+        var result = RepositoryToolsFileWriter.RemoveFrom(ThreeTools, Test);
+
+        Assert.Equal(
+            """
+            {
+              // Tools for this repository.
+              "tools": [
+                { "name": "Build", "command": "make" }, // the usual way
+                { "name": "Run", "command": "npm start" }
+              ]
+            }
+            """,
+            result);
+    }
+
+    [Fact]
+    public void RemoveFrom_ToolWithACommentAfterIt_TakesTheComment()
+    {
+        var result = RepositoryToolsFileWriter.RemoveFrom(ThreeTools, new RepositoryTool("Build", "make"));
+
+        Assert.DoesNotContain("the usual way", result, StringComparison.Ordinal);
+        Assert.Equal(["Test", "Run"], RepositoryToolsFile.Parse(result).Tools.Select(tool => tool.Name));
+        Assert.Contains("// Tools for this repository.", result, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void RemoveFrom_LastTool_TakesTheCommaBeforeIt()
+    {
+        var result = RepositoryToolsFileWriter.RemoveFrom(ThreeTools, new RepositoryTool("Run", "npm start"));
+
+        Assert.Contains("{ \"name\": \"Test\", \"command\": \"npm test\" }\n  ]", result.ReplaceLineEndings("\n"), StringComparison.Ordinal);
+        Assert.Equal(["Build", "Test"], RepositoryToolsFile.Parse(result).Tools.Select(tool => tool.Name));
+    }
+
+    [Fact]
+    public void RemoveFrom_OnlyTool_LeavesAnEmptyList()
+    {
+        var text = RepositoryToolsFileWriter.AddTo(null, Test);
+
+        var result = RepositoryToolsFileWriter.RemoveFrom(text, Test);
+
+        Assert.Empty(RepositoryToolsFile.Parse(result).Tools);
+        Assert.Empty(RepositoryToolsFile.Parse(result).Problems);
+        Assert.Contains("\"tools\": [\n  ]", result, StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData("{ \"tools\": [ { \"name\": \"Test\", \"command\": \"npm test\" }, { \"name\": \"Build\", \"command\": \"make\" } ] }", "{ \"tools\": [ { \"name\": \"Build\", \"command\": \"make\" } ] }")]
+    [InlineData("{ \"tools\": [ { \"name\": \"Build\", \"command\": \"make\" }, { \"name\": \"Test\", \"command\": \"npm test\" } ] }", "{ \"tools\": [ { \"name\": \"Build\", \"command\": \"make\" } ] }")]
+    public void RemoveFrom_ToolsOnOneLine_KeepsTheLine(string text, string expected)
+    {
+        Assert.Equal(expected, RepositoryToolsFileWriter.RemoveFrom(text, Test));
+    }
+
+    [Fact]
+    public void RemoveFrom_WindowsLineEndings_TakesTheWholeLine()
+    {
+        var text = ThreeTools.ReplaceLineEndings("\r\n");
+
+        var result = RepositoryToolsFileWriter.RemoveFrom(text, Test);
+
+        Assert.Equal(RepositoryToolsFileWriter.RemoveFrom(ThreeTools.ReplaceLineEndings("\n"), Test).ReplaceLineEndings("\r\n"), result);
+    }
+
+    [Fact]
+    public void Replace_And_Remove_ChangeTheFile()
+    {
+        RepositoryToolsFileWriter.Add(_folder.Path, Test);
+        RepositoryToolsFileWriter.Add(_folder.Path, new RepositoryTool("Build", "make"));
+
+        RepositoryToolsFileWriter.Replace(_folder.Path, Test, Test with { Name = "Unit tests" });
+        RepositoryToolsFileWriter.Remove(_folder.Path, new RepositoryTool("Build", "make"));
+
+        Assert.Equal(Test with { Name = "Unit tests" }, Assert.Single(RepositoryToolsFile.Read(_folder.Path).Tools));
+    }
+
     [Fact]
     public void Add_CreatesTheFileAndItsFolder()
     {

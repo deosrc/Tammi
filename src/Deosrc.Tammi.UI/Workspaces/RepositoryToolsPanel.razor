@@ -108,6 +108,20 @@
                               aria-label="Add tool" aria-haspopup="menu" OnClick="OpenAddToolMenu" />
             </Actions>
             <ChildContent>
+            @if (_toolToDelete is { } toolToDelete)
+            {
+                <PanelMessage Intent="MessageBarIntent.Warning" Role="alertdialog" Title="@($"Delete {toolToDelete.Tool.Name}?")">
+                    <ChildContent>
+                        It's removed from the repository's @RepositoryToolsFile.RelativePath, and from everyone's Tammi once
+                        the file is committed.
+                    </ChildContent>
+                    <Actions>
+                        <FluentButton Appearance="ButtonAppearance.Primary" Class="danger-button" Size="ButtonSize.Small"
+                                      OnClick="DeleteRepositoryToolAsync">Delete</FluentButton>
+                        <FluentButton Size="ButtonSize.Small" OnClick="() => _toolToDelete = null">Cancel</FluentButton>
+                    </Actions>
+                </PanelMessage>
+            }
             @if (!_toolsLoaded)
             {
                 <p class="placeholder">Finding tools…</p>
@@ -162,6 +176,15 @@
                             IconStart="@(toolMenu.Item.Tool.Kind == ToolKind.File ? new Icons.Regular.Size20.Document() : new Icons.Regular.Size20.BranchFork())"
                             OnClick="() => OpenTool(toolMenu.Item, target)" />
         }
+        @* The repository's own tool can be changed or removed in its file. *@
+        @if (toolMenu.Item.Entries[0] is { RepositoryTool: { } tool } toolEntry)
+        {
+            <FluentDivider />
+            <FluentMenuItem Label="Edit Tool" IconStart="@(new Icons.Regular.Size20.Edit())"
+                            OnClick="() => EditRepositoryToolAsync(tool)" />
+            <FluentMenuItem Label="Delete Tool…" Class="danger-menu-item" IconStart="@(new Icons.Regular.Size20.Delete())"
+                            OnClick="() => AskToDeleteRepositoryTool(toolEntry)" />
+        }
     </PointMenu>
 }
 @if (_addToolMenu is { } addToolMenu)
@@ -210,6 +233,9 @@
 
     private AgentMenu? _agentMenu;
     private AgentMenu? _addToolMenu;
+
+    // The repository tool waiting for the user to confirm it's deleted.
+    private ToolEntry? _toolToDelete;
     private IReadOnlyList<AgentDefinition> AgentDefinitions => SettingsStore.Current.Agents.Definitions;
     private Related _related = Related.Loading;
     private string? _error;
@@ -265,6 +291,12 @@
     /// </summary>
     [Parameter]
     public EventCallback OnAddRepositoryTool { get; set; }
+
+    /// <summary>
+    /// Opens a tab to edit one of the repository's own tools, as its file has it, as a secondary tab.
+    /// </summary>
+    [Parameter]
+    public EventCallback<RepositoryTool> OnEditRepositoryTool { get; set; }
 
     /// <summary>
     /// Runs a repository tool's command (see <see cref="ToolEntry.Command"/>) in a terminal, as a secondary tab.
@@ -440,6 +472,42 @@
     {
         _addToolMenu = null;
         await OnAddRepositoryTool.InvokeAsync();
+    }
+
+    private async Task EditRepositoryToolAsync(RepositoryTool tool)
+    {
+        _toolMenu = null;
+        await OnEditRepositoryTool.InvokeAsync(tool);
+    }
+
+    // Asks, in the Tools section, before one of the repository's tools is deleted from its file.
+    private void AskToDeleteRepositoryTool(ToolEntry entry)
+    {
+        _toolMenu = null;
+        _error = null;
+        _toolToDelete = entry;
+    }
+
+    private async Task DeleteRepositoryToolAsync()
+    {
+        if (_toolToDelete is not { RepositoryTool: { } tool } entry)
+        {
+            return;
+        }
+
+        _toolToDelete = null;
+        var path = RepositoryPath;
+        try
+        {
+            await Task.Run(() => RepositoryToolsFileWriter.Remove(path, tool));
+        }
+        catch (Exception ex) when (ex is RepositoryToolsFileException or IOException or UnauthorizedAccessException)
+        {
+            _error = $"Couldn't delete {entry.Tool.Name} from {RepositoryToolsFile.RelativePath}. {ex.Message}";
+            return;
+        }
+
+        await UpdateToolsAsync();
     }
 
     private async Task StartAgentAsync(AgentDefinition definition)

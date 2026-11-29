@@ -116,7 +116,7 @@ public static class ServiceCollectionExtensions
         services.AddSingleton<WorkspaceAgents>();
         services.AddSingleton<WorkspaceGitGraphs>();
         services.AddSingleton<WorkspaceHistoryTabs>();
-        services.AddSingleton<NewRepositoryToolTabs>();
+        services.AddSingleton<RepositoryToolTabs>();
         services.AddSingleton<WorkspaceTabRestorer>();
         services.AddSingleton<WorkspaceViewState>();
         services.AddSingleton<RepositoryListState>();

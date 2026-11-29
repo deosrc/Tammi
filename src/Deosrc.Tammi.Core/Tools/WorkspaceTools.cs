@@ -123,7 +123,11 @@ public sealed class WorkspaceTools
                 RepositoryFolderName = repository.FolderName,
             };
             var label = workspace.Repositories.Count > 1 ? $"{tool.Name} ({repository.FolderName})" : tool.Name;
-            entries.Add(new ToolEntry(definition, label, folder, repository, shell) { Command = tool.Command });
+            entries.Add(new ToolEntry(definition, label, folder, repository, shell)
+            {
+                Command = tool.Command,
+                RepositoryTool = tool,
+            });
         }
 
         return entries;

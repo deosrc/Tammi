@@ -7,7 +7,7 @@
 @inject NewWorkspaceTabState NewWorkspaceTabState
 @inject WorkspaceGitGraphs GitGraphs
 @inject Deosrc.Tammi.Core.Terminals.WorkspaceTerminals Terminals
-@inject NewRepositoryToolTabs NewToolTabs
+@inject RepositoryToolTabs ToolFormTabs
 @inject MainTabOrder TabOrder
 @inject NavigationManager Navigation
 @inject Deosrc.Tammi.UI.Workspaces.WorkspaceViewState ViewState
@@ -168,7 +168,7 @@
         GitGraphs.CloseAll(graph.WorkspaceId);
         _ = Terminals.CloseAllAsync(graph.WorkspaceId);
         _ = Agents.CloseAllAsync(graph.WorkspaceId);
-        NewToolTabs.CloseAll(graph.WorkspaceId);
+        ToolFormTabs.CloseAll(graph.WorkspaceId);
         if (wasShown)
         {
             Navigation.NavigateTo(AppRoutes.Repositories);

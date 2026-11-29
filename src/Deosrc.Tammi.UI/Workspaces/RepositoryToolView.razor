@@ -2,18 +2,30 @@
 @using Deosrc.Tammi.Core.Tools
 @inject IFolderPicker FolderPicker
 
-@* The New Repository Tool tab's content: a form that adds a tool to a repository's .tammi/tools.jsonc, creating the file
-   if it doesn't exist. What's written is kept with the tab, so it's still there after switching tabs. *@
+@* A repository tool tab's content: a form that adds a tool to a repository's .tammi/tools.jsonc, creating the file if
+   it doesn't exist, or changes one there. What's written is kept with the tab, so it's still there after switching
+   tabs. *@
 <div class="new-repository-tool">
-    <h2>New Repository Tool</h2>
-    <p class="settings-help settings-intro">
-        A repository tool runs a command within a repository, e.g. to build, test or run an application. It's kept in the repository
-        at <code>@RepositoryToolsFile.RelativePath</code> and should be committed to git so that it is available in all of your
-        workspaces and for anyone opening this repository in Tammi. For a tool only you use, add a global tool instead in
-        <FluentLink Href="@AppRoutes.SettingsTools">Settings</FluentLink>.
-    </p>
-    <form class="settings-field-group" @onsubmit="AddAsync">
-        @if (Workspace.Repositories.Count > 1)
+    <h2>@(Tab.IsEdit ? "Edit Repository Tool" : "New Repository Tool")</h2>
+    @if (Tab.IsEdit)
+    {
+        <p class="settings-help settings-intro">
+            Changes the tool in <code class="selectable">@($"{Draft.RepositoryFolderName}/{RepositoryToolsFile.RelativePath}")</code>,
+            where it is in the file. Commit the file to share the change.
+        </p>
+    }
+    else
+    {
+        <p class="settings-help settings-intro">
+            A repository tool runs a command within a repository, e.g. to build, test or run an application. It's kept in the repository
+            at <code>@RepositoryToolsFile.RelativePath</code> and should be committed to git so that it is available in all of your
+            workspaces and for anyone opening this repository in Tammi. For a tool only you use, add a global tool instead in
+            <FluentLink Href="@AppRoutes.SettingsTools">Settings</FluentLink>.
+        </p>
+    }
+    <form class="settings-field-group" @onsubmit="SaveAsync">
+        @* An edited tool stays in its repository's file. *@
+        @if (!Tab.IsEdit && Workspace.Repositories.Count > 1)
         {
             <FluentSelect Label="Repository" Items="RepositoryNames" Value="@Draft.RepositoryFolderName"
                           ValueChanged="@((string? name) => SetRepository(name))" />
@@ -111,7 +123,7 @@
 
         <div class="settings-field-actions">
             <FluentButton Type="ButtonType.Submit" Appearance="ButtonAppearance.Primary" Loading="_adding"
-                          Disabled="@(!CanAdd)">Add Tool</FluentButton>
+                          Disabled="@(!CanAdd)">@(Tab.IsEdit ? "Save Tool" : "Add Tool")</FluentButton>
             <FluentButton OnClick="() => OnCancel.InvokeAsync()">Cancel</FluentButton>
         </div>
     </form>
@@ -149,13 +161,13 @@
     /// The tab, which keeps what's written.
     /// </summary>
     [Parameter, EditorRequired]
-    public NewRepositoryToolTab Tab { get; set; } = null!;
+    public RepositoryToolTab Tab { get; set; } = null!;
 
     /// <summary>
-    /// Called once the tool has been added to the file, with the repository it was added to.
+    /// Called once the tool has been added to the file, or changed there, with the repository whose file it is.
     /// </summary>
     [Parameter]
-    public EventCallback<WorkspaceRepository> OnAdded { get; set; }
+    public EventCallback<WorkspaceRepository> OnSaved { get; set; }
 
     /// <summary>
     /// Called when the user cancels, to close the tab.
@@ -273,7 +285,7 @@
         Draft.WorkingDirectory = relative == "." ? string.Empty : relative.Replace(Path.DirectorySeparatorChar, '/');
     }
 
-    private async Task AddAsync()
+    private async Task SaveAsync()
     {
         if (!CanAdd || Repository is not { } repository)
         {
@@ -286,12 +298,15 @@
         var tool = Draft.ToTool();
         try
         {
-            await Task.Run(() => RepositoryToolsFileWriter.Add(folder, tool));
+            var original = Tab.Original;
+            await Task.Run(() => original is null
+                ? RepositoryToolsFileWriter.Add(folder, tool)
+                : RepositoryToolsFileWriter.Replace(folder, original, tool));
         }
         catch (Exception ex) when (ex is RepositoryToolsFileException or IOException or UnauthorizedAccessException)
         {
             _error = ex is RepositoryToolsFileException
-                ? $"Couldn't add the tool. {ex.Message}"
+                ? $"Couldn't {(Tab.IsEdit ? "save" : "add")} the tool. {ex.Message}"
                 : $"Couldn't write {repository.FolderName}'s {RepositoryToolsFile.RelativePath}. {ex.Message}";
             return;
         }
@@ -300,6 +315,6 @@
             _adding = false;
         }
 
-        await OnAdded.InvokeAsync(repository);
+        await OnSaved.InvokeAsync(repository);
     }
 }

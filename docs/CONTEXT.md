@@ -925,6 +925,17 @@ are left to other tools for now.
       if the tool would have a problem (e.g. the name of another tool for the same platform), as the file is checked
       as it would be read.
     - The form says the file is the repository's, and that committing it shares the tool.
+  - **Editing and deleting a tool:** a repository tool's menu (right-click it, or its ⋮ button) has, after its places, a
+    divider, then **Edit Tool** and **Delete Tool…**.
+    - Edit Tool opens a tab named `Edit <tool name>` (one for each tool, like the New Repository Tool tab otherwise),
+      with the same form filled in from the file, without the repository, which can't be changed. **Save Tool** writes
+      the tool where it was in the list, indented like it, keeping the rest of the file, then closes the tab. Comments
+      inside the tool's own object aren't kept.
+    - Delete Tool… asks first, in the Tools section, as the file is shared once it's committed. Deleting removes the
+      tool with the comma after it, and its line if it's on one of its own, with a comment after it on that line. The
+      last tool in the list takes the comma before it instead.
+    - Either is checked as the file would be read, as adding is. The tool is found in the file as it was when the tools
+      were read: if it's been changed in the file since, nothing is changed, and the form or the Tools section says so.
   - The file is read when the tools are worked out, and again when it may have changed, so editing it or checking out
     a branch that changes it updates the tools. In a workspace, that's whenever something in the repository changes
     (as seen by its git status). A repository's tab watches the repository's own folder (not its subfolders) and its

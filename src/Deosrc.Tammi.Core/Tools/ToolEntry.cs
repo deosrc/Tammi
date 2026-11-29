@@ -43,6 +43,12 @@ public sealed record ToolEntry(
     public string? Command { get; init; }
 
     /// <summary>
+    /// For a repository tool's entry, the tool as its repository's file has it, to edit or delete it there (see
+    /// <see cref="RepositoryToolsFileWriter"/>). Otherwise <c>null</c>.
+    /// </summary>
+    public RepositoryTool? RepositoryTool { get; init; }
+
+    /// <summary>
     /// The icon it's shown with, once found (see <see cref="ToolImages"/>), or <c>null</c> until then.
     /// </summary>
     public ToolImage? Image { get; init; }

@@ -1,8 +1,8 @@
 namespace Deosrc.Tammi.Core.Tools;
 
 /// <summary>
-/// A repository tool being written in a New Repository Tool tab (see <see cref="Workspaces.NewRepositoryToolTab"/>),
-/// kept with the tab so switching tabs doesn't lose it.
+/// A repository tool being written in a repository tool tab (see <see cref="Workspaces.RepositoryToolTab"/>), kept with
+/// the tab so switching tabs doesn't lose it.
 /// </summary>
 public sealed class RepositoryToolDraft
 {
@@ -41,6 +41,27 @@ public sealed class RepositoryToolDraft
     /// The processor architectures it's offered on (e.g. <c>x64</c>), or none for every one.
     /// </summary>
     public ISet<string> Architectures { get; } = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>
+    /// A draft of an existing tool, to edit it.
+    /// </summary>
+    /// <param name="repositoryFolderName">The folder name of the Workspace Worktree whose file has the tool.</param>
+    /// <param name="tool">The tool.</param>
+    public static RepositoryToolDraft From(string repositoryFolderName, RepositoryTool tool)
+    {
+        ArgumentNullException.ThrowIfNull(tool);
+        var draft = new RepositoryToolDraft
+        {
+            RepositoryFolderName = repositoryFolderName,
+            Name = tool.Name,
+            Command = tool.Command,
+            WorkingDirectory = tool.WorkingDirectory ?? string.Empty,
+            Launch = tool.Launch,
+        };
+        draft.OperatingSystems.UnionWith(tool.OperatingSystems);
+        draft.Architectures.UnionWith(tool.Architectures);
+        return draft;
+    }
 
     /// <summary>
     /// Whether a choice of operating system or architecture is shown ticked: when it's chosen, or when none are, as the

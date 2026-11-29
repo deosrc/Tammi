@@ -72,18 +72,18 @@ public sealed class RepositoryToolDraftTests
     }
 
     [Fact]
-    public void NewRepositoryToolTabs_OpensOnePerWorkspace_KeepingItsDraft()
+    public void RepositoryToolTabs_OpensOnePerWorkspace_KeepingItsDraft()
     {
-        var tabs = new NewRepositoryToolTabs();
+        var tabs = new RepositoryToolTabs();
         var changed = new List<string>();
         tabs.Changed += changed.Add;
 
-        var tab = tabs.Open("w1");
+        var tab = tabs.OpenNew("w1");
         tab.Draft.Name = "Test";
 
-        Assert.Same(tab, tabs.Open("w1"));
-        Assert.Equal("Test", tabs.Open("w1").Draft.Name);
-        Assert.NotSame(tab, tabs.Open("w2"));
+        Assert.Same(tab, tabs.OpenNew("w1"));
+        Assert.Equal("Test", tabs.OpenNew("w1").Draft.Name);
+        Assert.NotSame(tab, tabs.OpenNew("w2"));
         Assert.Equal("New Repository Tool", tab.Name);
         Assert.Equal(["w1", "w2"], changed);
 
@@ -91,5 +91,28 @@ public sealed class RepositoryToolDraftTests
 
         Assert.Empty(tabs.For("w1"));
         Assert.Single(tabs.For("w2"));
+    }
+
+    [Fact]
+    public void RepositoryToolTabs_OpenEdit_FillsTheDraftFromTheTool_OnceForEachTool()
+    {
+        var tabs = new RepositoryToolTabs();
+        var tool = new RepositoryTool("Test", "npm test")
+        {
+            WorkingDirectory = "web",
+            Launch = RepositoryToolLaunch.Shell,
+            OperatingSystems = ["linux"],
+        };
+
+        var tab = tabs.OpenEdit("w1", "api", tool);
+
+        Assert.True(tab.IsEdit);
+        Assert.Equal("Edit Test", tab.Name);
+        Assert.Equal("api", tab.Draft.RepositoryFolderName);
+        Assert.Equal(tool, tab.Draft.ToTool());
+        Assert.Same(tab, tabs.OpenEdit("w1", "api", tool));
+        Assert.NotSame(tab, tabs.OpenEdit("w1", "web", tool));
+        Assert.NotSame(tab, tabs.OpenNew("w1"));
+        Assert.Equal(3, tabs.For("w1").Count);
     }
 }

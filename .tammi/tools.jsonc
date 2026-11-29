@@ -5,21 +5,6 @@
       "name": "Switch linux instance",
       "command": "./scripts/switch-linux-instance.sh",
       "os": "linux"
-    },
-    {
-      "name": "test",
-      "command": "test",
-      "workingDirectory": "sdfsfd",
-      "launch": "shell",
-      "os": [
-        "linux",
-        "macos"
-      ],
-      "architecture": [
-        "arm",
-        "x64",
-        "x86"
-      ]
     }
   ]
 }
