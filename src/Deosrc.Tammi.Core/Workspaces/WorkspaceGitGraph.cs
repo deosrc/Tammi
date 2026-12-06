@@ -263,6 +263,12 @@ public sealed class WorkspaceGitGraph : IMainAreaTab, IDisposable
     public string? DiffProblem { get; private set; }
 
     /// <summary>
+    /// For a <see cref="GitDiffSource.ConflictSides"/> diff, the changes theirs made since the common ancestor.
+    /// <see cref="ActiveDiff"/> has the changes ours made.
+    /// </summary>
+    public FileDiff? ActiveTheirsDiff { get; private set; }
+
+    /// <summary>
     /// The file path and source of the diff shown, or <see langword="null"/> if the graph is shown.
     /// </summary>
     public (string Path, GitDiffSource Source)? DiffTarget { get; private set; }
@@ -1033,6 +1039,7 @@ public sealed class WorkspaceGitGraph : IMainAreaTab, IDisposable
         DiffTarget = (file, source);
         _diffRequest = (source, file, oldPath, sha);
         ActiveDiff = null;
+        ActiveTheirsDiff = null;
         DiffProblem = null;
         Changed?.Invoke();
         ReadActiveDiff();
@@ -1060,8 +1067,18 @@ public sealed class WorkspaceGitGraph : IMainAreaTab, IDisposable
         try
         {
             GitDiffOptions options = _settings.Current.Git.DiffOptions;
-            ActiveDiff = _diffs.ReadAsync(Path, request.Source, request.File, options, request.OldPath, request.Sha)
-                .GetAwaiter().GetResult();
+            if (request.Source == GitDiffSource.ConflictSides)
+            {
+                ActiveDiff = _diffs.ReadAsync(Path, GitDiffSource.ConflictOurs, request.File, options).GetAwaiter().GetResult();
+                ActiveTheirsDiff = _diffs.ReadAsync(Path, GitDiffSource.ConflictTheirs, request.File, options).GetAwaiter().GetResult();
+            }
+            else
+            {
+                ActiveDiff = _diffs.ReadAsync(Path, request.Source, request.File, options, request.OldPath, request.Sha)
+                    .GetAwaiter().GetResult();
+                ActiveTheirsDiff = null;
+            }
+
             DiffProblem = null;
         }
         catch (Exception ex) when (IsReadError(ex) || ex is GitCommandException or GitNotInstalledException)
@@ -1084,6 +1101,7 @@ public sealed class WorkspaceGitGraph : IMainAreaTab, IDisposable
         _diffRequest = null;
         DiffTarget = null;
         ActiveDiff = null;
+        ActiveTheirsDiff = null;
         DiffProblem = null;
     }
 

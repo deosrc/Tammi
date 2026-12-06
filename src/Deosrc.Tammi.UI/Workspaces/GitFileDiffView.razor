@@ -49,7 +49,41 @@
         {
             <p class="placeholder">Reading the diff…</p>
         }
-        else if (diff.IsBinary)
+        else if (Graph.DiffTarget?.Source == GitDiffSource.ConflictSides && Graph.ActiveTheirsDiff is { } theirsDiff
+                 && !diff.IsBinary && !theirsDiff.IsBinary && (diff.Hunks.Count > 0 || theirsDiff.Hunks.Count > 0))
+        {
+            var conflictRows = ConflictSideAligner.Align(diff, theirsDiff);
+            @* Each side's changes since the common ancestor, ours on the left and theirs on the right. A row is a line
+               of the common ancestor, so changes to the same part of the file are level. Each row is one line high. *@
+            <div class="git-diff-sides" style="@TabStyle">
+                @foreach (var left in new[] { true, false })
+                {
+                    <div class="git-diff-pane" aria-label="@(left ? "Ours" : "Theirs")">
+                        <div class="git-diff-side-title">@(left ? "Ours" : "Theirs")</div>
+                        <table class="git-diff-table">
+                            <tbody>
+                                @foreach (var row in conflictRows)
+                                {
+                                    var line = left ? row.Left : row.Right;
+                                    @if (row.IsGap)
+                                    {
+                                        <tr class="git-diff-hunk"><td colspan="2">@GapText(row)</td></tr>
+                                    }
+                                    else
+                                    {
+                                        <tr class="git-diff-line git-diff-side-@Side(line)">
+                                            <td class="git-diff-number">@(line?.Kind == DiffLineKind.Added ? line.NewNumber : row.BaseNumber)</td>
+                                            <td class="git-diff-text">@line?.Text&nbsp;</td>
+                                        </tr>
+                                    }
+                                }
+                            </tbody>
+                        </table>
+                    </div>
+                }
+            </div>
+        }
+        else if (diff.IsBinary || Graph.ActiveTheirsDiff?.IsBinary == true)
         {
             <p class="placeholder">This is a binary file, so there's no text to compare.</p>
         }
@@ -238,6 +272,9 @@
     private static bool IsSubmodule(FileDiff diff) =>
         diff.Hunks.Count == 1 && diff.Hunks[0].Header.StartsWith("@@ Submodule ", StringComparison.Ordinal);
 
+    private static string GapText(ConflictRow row) =>
+        $"{row.SkippedLines} unchanged {(row.SkippedLines == 1 ? "line" : "lines")}";
+
     private static string Side(DiffLine? line) => line is null ? "blank" : line.Kind.ToString().ToLowerInvariant();
 
     // A renamed file's old path too, as in the lists of changed files.
@@ -249,6 +286,9 @@
     {
         GitDiffSource.Unstaged => "Unstaged changes",
         GitDiffSource.Staged => "Staged changes",
+        GitDiffSource.ConflictOurs => "Our changes since the common ancestor",
+        GitDiffSource.ConflictTheirs => "Their changes since the common ancestor",
+        GitDiffSource.ConflictSides => "Changes on each side since the common ancestor",
         _ => "Commit changes",
     };
 

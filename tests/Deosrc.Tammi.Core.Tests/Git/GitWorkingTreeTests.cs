@@ -183,6 +183,37 @@ public sealed class GitWorkingTreeTests : IDisposable
         Assert.DoesNotContain(_reader.ReadStatus(clone).Changes, change => change.IsConflicted);
     }
 
+    [Theory]
+    [InlineData(GitDiffSource.ConflictOurs, "b")]
+    [InlineData(GitDiffSource.ConflictTheirs, "a")]
+    public async Task ConflictSideDiff_ShowsTheSidesChangesSinceTheBase(GitDiffSource source, string added)
+    {
+        string clone = await ConflictedMergeAsync();
+        var diffs = new GitDiffs(_reader, _repos.Git);
+
+        FileDiff diff = await diffs.ReadAsync(clone, source, "same.txt", new GitDiffOptions(), cancellationToken: TestContext.Current.CancellationToken);
+
+        Assert.Contains(diff.Hunks.SelectMany(hunk => hunk.Lines), line => line.Kind == DiffLineKind.Added && line.Text.Trim() == added);
+    }
+
+    [Fact]
+    public async Task ConflictSideDiff_FileAddedOnBothSides_ShowsEverythingAsAdded()
+    {
+        string clone = await CloneAsync();
+        var token = TestContext.Current.CancellationToken;
+        await _repos.RunAsync(clone, "checkout", "-b", "feature");
+        await _repos.CommitFileAsync(clone, "new.txt", "a", "feature");
+        await _repos.RunAsync(clone, "checkout", "-");
+        await _repos.CommitFileAsync(clone, "new.txt", "b", "main");
+        await Assert.ThrowsAsync<GitCommandException>(
+            () => _repos.Git.RunAsync(clone, ["merge", "--no-edit", "feature"], cancellationToken: token));
+
+        FileDiff diff = await new GitDiffs(_reader, _repos.Git)
+            .ReadAsync(clone, GitDiffSource.ConflictTheirs, "new.txt", new GitDiffOptions(), cancellationToken: token);
+
+        Assert.Contains(diff.Hunks.SelectMany(hunk => hunk.Lines), line => line.Kind == DiffLineKind.Added && line.Text.Trim() == "a");
+    }
+
     private async Task<string> ConflictedMergeAsync()
     {
         string clone = await CloneAsync();
