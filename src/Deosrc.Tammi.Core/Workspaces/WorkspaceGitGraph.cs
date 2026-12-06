@@ -661,7 +661,10 @@ public sealed class WorkspaceGitGraph : IMainAreaTab, IDisposable
         }
         catch (GitSyncException ex)
         {
-            SyncProblem = ex;
+            // A conflicted merge or rebase is shown by the in-progress banner instead.
+            SyncProblem = ex.Failure == GitSyncFailure.Conflict && await StoppedOnConflictsAsync(includeStatus: false).ConfigureAwait(false)
+                ? null
+                : ex;
         }
         catch (GitException ex)
         {
@@ -962,7 +965,8 @@ public sealed class WorkspaceGitGraph : IMainAreaTab, IDisposable
         }
         catch (Exception ex) when (ex is GitException or IOException)
         {
-            BranchProblem = ex.Message;
+            // A merge or rebase that stopped on conflicts is shown by the in-progress banner instead.
+            BranchProblem = await StoppedOnConflictsAsync(includeStatus: false).ConfigureAwait(false) ? null : ex.Message;
         }
 
         // Branches (and, after a checkout, the working files) may have changed even when it failed part way.
@@ -971,6 +975,19 @@ public sealed class WorkspaceGitGraph : IMainAreaTab, IDisposable
             Reload(Rows.Count);
         }).ConfigureAwait(false);
         return worked;
+    }
+
+    private async Task<bool> StoppedOnConflictsAsync(bool includeStatus)
+    {
+        try
+        {
+            return await _workingTree.GetInProgressOperationAsync(Path).ConfigureAwait(false) != GitInProgressOperation.None
+                || (includeStatus && _reader.ReadStatus(Path).Changes.Any(change => change.IsConflicted));
+        }
+        catch (Exception ex) when (ex is GitException or LibGit2SharpException or IOException)
+        {
+            return false;
+        }
     }
 
     private async Task<bool> ChangeStashAsync(Func<CancellationToken, Task<bool>> change)
@@ -983,7 +1000,8 @@ public sealed class WorkspaceGitGraph : IMainAreaTab, IDisposable
         }
         catch (Exception ex) when (ex is GitException or IOException)
         {
-            StashProblem = ex.Message;
+            // Conflicted files show in the working changes.
+            StashProblem = await StoppedOnConflictsAsync(includeStatus: true).ConfigureAwait(false) ? null : ex.Message;
         }
 
         // A conflicted apply or pop changes the working directory even though it failed.

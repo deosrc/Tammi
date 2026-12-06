@@ -68,11 +68,6 @@
                     }
                 </ChildContent>
                 <Actions>
-                    @if (syncProblem.Failure == GitSyncFailure.Conflict && Graph.InProgressOperation != GitInProgressOperation.None)
-                    {
-                        <FluentButton Appearance="ButtonAppearance.Primary" Class="danger-button" Size="ButtonSize.Small"
-                                      OnClick="AbortAsync">Abort @Graph.InProgressOperation.ToString().ToLowerInvariant()</FluentButton>
-                    }
                     @if (syncProblem.Failure == GitSyncFailure.ForcePushRequired)
                     {
                         <FluentButton Appearance="ButtonAppearance.Primary" Class="danger-button" Size="ButtonSize.Small"
@@ -83,7 +78,7 @@
         }
 
         @* Stays until the operation is finished or aborted, even after the pull's message is dismissed. *@
-        @if (Graph.InProgressOperation != GitInProgressOperation.None && Graph.SyncProblem?.Failure != GitSyncFailure.Conflict)
+        @if (Graph.InProgressOperation != GitInProgressOperation.None)
         {
             <PanelMessage Intent="MessageBarIntent.Warning" Title="@($"A {Graph.InProgressOperation.ToString().ToLowerInvariant()} is in progress")">
                 <ChildContent>
@@ -477,7 +472,6 @@
 @code {
     private Task AbortAsync()
     {
-        Graph.DismissSyncProblem();
         return Graph.AbortInProgressOperationAsync();
     }
 
