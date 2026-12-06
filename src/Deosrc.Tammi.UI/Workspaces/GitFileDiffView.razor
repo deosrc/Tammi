@@ -12,8 +12,12 @@
     <header class="git-diff-header">
         <span class="git-diff-title" title="@Title">@Title</span>
         <span class="git-diff-source">@SourceText</span>
-        <ToggleButtonGroup TValue="GitDiffLayout" Small="true" Options="_layouts" Value="Current.DiffLayout"
-                           ValueChanged="layout => Options.SetDiffLayoutAsync(layout)" AriaLabel="Layout" />
+        @* A conflicted file's two sides are always side by side, so there's no layout to choose. *@
+        @if (Graph.DiffTarget?.Source != GitDiffSource.ConflictSides)
+        {
+            <ToggleButtonGroup TValue="GitDiffLayout" Small="true" Options="_layouts" Value="Current.DiffLayout"
+                               ValueChanged="layout => Options.SetDiffLayoutAsync(layout)" AriaLabel="Layout" />
+        }
         <FluentButton Id="@_settingsButtonId" Appearance="ButtonAppearance.Subtle" Size="ButtonSize.Small" IconOnly="true"
                       Title="Diff settings" aria-label="Diff settings" aria-haspopup="true"
                       IconStart="@(new Icons.Regular.Size16.Options())" OnClick="() => _settingsOpen = !_settingsOpen" />
