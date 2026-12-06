@@ -17,6 +17,16 @@ public sealed record ToolItem(
     IReadOnlyList<ToolEntry> RepositoryEntries)
 {
     /// <summary>
+    /// The part of the Tools section the item is in, which is also its place in the list.
+    /// </summary>
+    public ToolGroup Group => Tool switch
+    {
+        { IsRepositoryTool: true } => ToolGroup.Repository,
+        { Id: "terminal" or "file-manager" } => ToolGroup.Main,
+        _ => ToolGroup.Tammi,
+    };
+
+    /// <summary>
     /// Every entry, in the order they're offered: the Workspace Folder's first, then the repositories'.
     /// </summary>
     public IReadOnlyList<ToolEntry> Entries =>
@@ -29,6 +39,17 @@ public sealed record ToolItem(
     public IReadOnlyList<ToolEntry> Places => Tool.Kind == ToolKind.File
         ? Entries.DistinctBy(entry => entry.Path, StringComparer.OrdinalIgnoreCase).ToArray()
         : Entries;
+
+    /// <summary>
+    /// The item's tooltip: a repository tool's name and command, the file a file tool opens when it has only one, or
+    /// its name.
+    /// </summary>
+    public string Hint => Entries[0] switch
+    {
+        { Command: { } command } => $"{Label}: {command}",
+        _ when Tool.Kind == ToolKind.File && DefaultEntry is { } only => only.Path,
+        _ => Label,
+    };
 
     /// <summary>
     /// The entry that launching the item opens without asking where, or <c>null</c> when the user picks from the menu.

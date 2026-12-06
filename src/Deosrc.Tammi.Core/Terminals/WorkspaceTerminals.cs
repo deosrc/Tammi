@@ -55,6 +55,46 @@ public sealed class WorkspaceTerminals(TerminalLauncher launcher, ILogger<Worksp
         ArgumentNullException.ThrowIfNull(workspace);
 
         var folder = repository is null ? workspace.Folder : workspace.GetWorktreePath(repository);
+        return Start(workspace, folder, repository?.FolderName ?? WorkspaceFolderTerminalName, null);
+    }
+
+    /// <summary>
+    /// Starts a terminal in a workspace, with the terminal shell from the settings, and runs a command in it, e.g. for
+    /// a repository tool (see <see cref="Tools.RepositoryTool"/>). The command is typed into the shell once it's ready
+    /// (see <see cref="CommandDelay"/>), followed by Enter, so the shell stays open when it ends.
+    /// </summary>
+    /// <param name="workspace">The workspace.</param>
+    /// <param name="folder">The folder to start it in.</param>
+    /// <param name="name">What to name it, e.g. the tool's name. A number is added if another terminal has it.</param>
+    /// <param name="command">The command to run.</param>
+    /// <returns>The terminal.</returns>
+    /// <exception cref="FileNotFoundException">The shell can't be found.</exception>
+    /// <exception cref="DirectoryNotFoundException">The folder to start it in doesn't exist.</exception>
+    /// <exception cref="ObjectDisposedException">The app is closing.</exception>
+    public WorkspaceTerminal StartCommand(Workspace workspace, string folder, string name, string command)
+    {
+        ArgumentNullException.ThrowIfNull(workspace);
+        ArgumentException.ThrowIfNullOrWhiteSpace(folder);
+        ArgumentException.ThrowIfNullOrWhiteSpace(name);
+        ArgumentException.ThrowIfNullOrWhiteSpace(command);
+
+        return Start(workspace, folder, name, command);
+    }
+
+    /// <summary>
+    /// How long a command waits, after the shell first writes something (e.g. its prompt), before it's typed: long
+    /// enough for the shell to be reading its input, so the command isn't shown twice. If the shell writes nothing
+    /// within <see cref="CommandWaitLimit"/>, the command is typed anyway.
+    /// </summary>
+    public static readonly TimeSpan CommandDelay = TimeSpan.FromMilliseconds(250);
+
+    /// <summary>
+    /// The longest a command waits for the shell to write something before it's typed.
+    /// </summary>
+    public static readonly TimeSpan CommandWaitLimit = TimeSpan.FromSeconds(5);
+
+    private WorkspaceTerminal Start(Workspace workspace, string folder, string name, string? command)
+    {
         WorkspaceTerminal terminal;
         lock (_lock)
         {
@@ -74,7 +114,7 @@ public sealed class WorkspaceTerminals(TerminalLauncher launcher, ILogger<Worksp
 
             terminal = new WorkspaceTerminal(
                 workspace.Id,
-                UniqueName(workspace.Id, repository?.FolderName ?? WorkspaceFolderTerminalName),
+                UniqueName(workspace.Id, name),
                 folder,
                 pty);
             _terminals.Add(terminal);
@@ -99,7 +139,45 @@ public sealed class WorkspaceTerminals(TerminalLauncher launcher, ILogger<Worksp
             TaskContinuationOptions.ExecuteSynchronously,
             TaskScheduler.Default);
         Changed?.Invoke(workspace.Id);
+        if (command is not null)
+        {
+            _ = TypeCommandAsync(terminal, command);
+        }
+
         return terminal;
+    }
+
+    private async Task TypeCommandAsync(WorkspaceTerminal terminal, string command)
+    {
+        try
+        {
+            // Typed before the shell reads its input, the command would be echoed by the terminal and then again by
+            // the shell. Its first output (usually the prompt) shows it's starting to read.
+            using (var wait = new CancellationTokenSource(CommandWaitLimit))
+            {
+                try
+                {
+                    await terminal.Session.OpenReader().ReadAsync(new byte[1], wait.Token).ConfigureAwait(false);
+                }
+                catch (OperationCanceledException)
+                {
+                }
+            }
+
+            await Task.Delay(CommandDelay).ConfigureAwait(false);
+            if (terminal.HasExited)
+            {
+                return;
+            }
+
+            // Each line is entered as typed: \r is Enter, as a terminal sends it.
+            var lines = command.ReplaceLineEndings("\r");
+            terminal.Session.Pty.Write(System.Text.Encoding.UTF8.GetBytes(lines + "\r"));
+        }
+        catch (Exception ex)
+        {
+            _logger.LogWarning(ex, "Couldn't run the command in the terminal {Name}.", terminal.Name);
+        }
     }
 
     /// <summary>

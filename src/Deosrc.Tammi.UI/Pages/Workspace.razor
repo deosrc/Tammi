@@ -11,6 +11,7 @@
 @inject WorkspaceAgents Agents
 @inject WorkspaceGitGraphs GitGraphs
 @inject WorkspaceHistoryTabs HistoryTabs
+@inject RepositoryToolTabs ToolFormTabs
 @inject WorkspaceTabRestorer TabRestorer
 @inject MainAreaTabArrangement TabArrangement
 @inject ISettingsStore SettingsStore
@@ -176,6 +177,30 @@ else
                     </ChildContent>
                 </SidePanelSection>
                 <SidePanelSection Flush="true" Title="Tools" Count="@_toolItems.Count">
+                    <Actions>
+                        <FluentButton Appearance="ButtonAppearance.Transparent" Size="ButtonSize.Small" IconOnly="true"
+                                      IconStart="@(new Icons.Regular.Size16.Add())" Title="Add a tool"
+                                      aria-label="Add tool" aria-haspopup="menu" OnClick="OpenAddToolMenu" />
+                    </Actions>
+                    <ChildContent>
+                    @if (_toolToDelete is { Repository: { } deleteRepository } toolToDelete)
+                    {
+                        <PanelMessage Intent="MessageBarIntent.Warning" Role="alertdialog" Title="@($"Delete {toolToDelete.Tool.Name}?")">
+                            <ChildContent>
+                                It's removed from @(deleteRepository.FolderName)'s @RepositoryToolsFile.RelativePath, and from
+                                everyone's Tammi once the file is committed.
+                            </ChildContent>
+                            <Actions>
+                                <FluentButton Appearance="ButtonAppearance.Primary" Class="danger-button" Size="ButtonSize.Small"
+                                              OnClick="DeleteRepositoryToolAsync">Delete</FluentButton>
+                                <FluentButton Size="ButtonSize.Small" OnClick="() => _toolToDelete = null">Cancel</FluentButton>
+                            </Actions>
+                        </PanelMessage>
+                    }
+                    @if (_toolFileError is not null)
+                    {
+                        <PanelMessage OnDismiss="() => _toolFileError = null">@_toolFileError</PanelMessage>
+                    }
                     @if (_toolItems.Count == 0)
                     {
                         <p class="placeholder">
@@ -190,7 +215,7 @@ else
                         <ul class="side-panel-list">
                             @foreach (var item in _toolItems)
                             {
-                                <SidePanelListItem @key="item" Hint="@(item.Tool.Kind == ToolKind.File && item.DefaultEntry is { } only ? only.Path : item.Label)"
+                                <SidePanelListItem @key="item" Hint="@item.Hint"
                                                    HasMenu="item.DefaultEntry is null" Pulse="PulseOf(item)"
                                                    OnClick="e => OnToolClicked(item, e)"
                                                    OnContextMenu="e => OpenToolMenu(item, e)"
@@ -201,6 +226,15 @@ else
                             }
                         </ul>
                     }
+                    @foreach (var (folderName, file) in _repositoryToolFiles.Where(pair => pair.Value.Problems.Count > 0))
+                    {
+                        <p class="warning" @key="folderName">
+                            <CopyOnClick>
+                                @($"{folderName}'s {RepositoryToolsFile.RelativePath}: {string.Join(" ", file.Problems)}")
+                            </CopyOnClick>
+                        </p>
+                    }
+                    </ChildContent>
                 </SidePanelSection>
             </ChildContent>
             <Footer>
@@ -240,6 +274,12 @@ else
             else if (_shown is WorkspaceHistoryTab && _listing?.Workspace is { } historyWorkspace)
             {
                 <WorkspaceHistoryView Workspace="historyWorkspace" OnShow="ShowTab" />
+            }
+            else if (_shown is RepositoryToolTab newTool && _listing?.Workspace is { } newToolWorkspace)
+            {
+                <RepositoryToolView @key="newTool" Workspace="newToolWorkspace" Tab="newTool"
+                                       OnSaved="_ => OnRepositoryToolSavedAsync(newTool)"
+                                       OnCancel="() => CloseTabAsync(newTool)" />
             }
             else if (_shown is WorkspaceGitGraph shownGraph)
             {
@@ -309,6 +349,18 @@ else
     private IReadOnlyDictionary<string, IReadOnlyList<ToolEntry>> _repositoryTools =
         new Dictionary<string, IReadOnlyList<ToolEntry>>();
 
+    // The tools each repository (by folder name) defines in its .tammi/tools.jsonc, and what's wrong with the file.
+    private IReadOnlyDictionary<string, RepositoryToolsFile> _repositoryToolFiles =
+        new Dictionary<string, RepositoryToolsFile>();
+
+    // The repository tool waiting for the user to confirm it's deleted, and why the last change to a repository's tools
+    // file failed.
+    private ToolEntry? _toolToDelete;
+    private string? _toolFileError;
+
+    // Whether the repositories' tools files are being read again to see if they've changed.
+    private bool _checkingRepositoryToolFiles;
+
     // The Tools section's tools, each with the levels it can be launched at.
     private IReadOnlyList<ToolItem> _toolItems = [];
 
@@ -350,6 +402,7 @@ else
         Agents.Changed += OnMainAreaTabsChanged;
         GitGraphs.Changed += OnMainAreaTabsChanged;
         HistoryTabs.Changed += OnMainAreaTabsChanged;
+        ToolFormTabs.Changed += OnMainAreaTabsChanged;
         SettingsStore.Changed += OnToolsChanged;
     }
 
@@ -408,6 +461,7 @@ else
         Agents.Changed -= OnMainAreaTabsChanged;
         GitGraphs.Changed -= OnMainAreaTabsChanged;
         HistoryTabs.Changed -= OnMainAreaTabsChanged;
+        ToolFormTabs.Changed -= OnMainAreaTabsChanged;
         SettingsStore.Changed -= OnToolsChanged;
         SetGitStatus(null);
         SetTasks(null);
@@ -478,15 +532,26 @@ else
         var update = ++_toolsUpdateCount;
         IReadOnlyList<ToolEntry> workspaceTools = [];
         var repositoryTools = new Dictionary<string, IReadOnlyList<ToolEntry>>();
+        IReadOnlyDictionary<string, RepositoryToolsFile> files = new Dictionary<string, RepositoryToolsFile>();
         var settings = SettingsStore.Current.Tools;
         var tools = settings.Tools;
         if (_listing?.Workspace is { } workspace)
         {
-            (workspaceTools, repositoryTools) = await Task.Run(() => (
-                WorkspaceTools.GetEntries(workspace, null, settings),
-                workspace.Repositories.ToDictionary(
-                    repository => repository.FolderName,
-                    repository => WorkspaceTools.GetEntries(workspace, repository, settings))));
+            // A repository's own tools follow the tools from the settings.
+            (workspaceTools, repositoryTools, files) = await Task.Run(() =>
+            {
+                var read = ReadRepositoryToolFiles(workspace);
+                return (
+                    WorkspaceTools.GetEntries(workspace, null, settings),
+                    workspace.Repositories.ToDictionary(
+                        repository => repository.FolderName,
+                        repository => (IReadOnlyList<ToolEntry>)
+                        [
+                            .. WorkspaceTools.GetEntries(workspace, repository, settings),
+                            .. WorkspaceTools.GetRepositoryToolEntries(workspace, repository, read[repository.FolderName]),
+                        ]),
+                    read);
+            });
         }
 
         if (update != _toolsUpdateCount || _disposed.IsCancellationRequested)
@@ -496,6 +561,7 @@ else
 
         _workspaceTools = workspaceTools;
         _repositoryTools = repositoryTools;
+        _repositoryToolFiles = files;
         UpdateToolItems(tools);
         StateHasChanged();
 
@@ -533,6 +599,39 @@ else
 
     private void OnToolsChanged() => InvokeAsync(UpdateToolsAsync);
 
+    private static IReadOnlyDictionary<string, RepositoryToolsFile> ReadRepositoryToolFiles(
+        Deosrc.Tammi.Core.Workspaces.Workspace workspace) =>
+        workspace.Repositories.ToDictionary(
+            repository => repository.FolderName,
+            repository => RepositoryToolsFile.Read(workspace.GetWorktreePath(repository)));
+
+    // Something in a repository changed, so its .tammi/tools.jsonc may have (e.g. it was edited, or a checkout changed
+    // it). The tools are only worked out again if one of the files has changed.
+    private async Task CheckRepositoryToolFilesAsync()
+    {
+        if (_checkingRepositoryToolFiles || _listing?.Workspace is not { } workspace)
+        {
+            return;
+        }
+
+        _checkingRepositoryToolFiles = true;
+        try
+        {
+            var update = _toolsUpdateCount;
+            var files = await Task.Run(() => ReadRepositoryToolFiles(workspace));
+            var changed = files.Count != _repositoryToolFiles.Count
+                || files.Any(pair => !_repositoryToolFiles.TryGetValue(pair.Key, out var current) || !Equals(current, pair.Value));
+            if (changed && update == _toolsUpdateCount && !_disposed.IsCancellationRequested)
+            {
+                await UpdateToolsAsync();
+            }
+        }
+        finally
+        {
+            _checkingRepositoryToolFiles = false;
+        }
+    }
+
     private void OnToolClicked(ToolItem item, MouseEventArgs e)
     {
         if (item.DefaultEntry is { } entry)
@@ -565,7 +664,58 @@ else
                             IconStart="@(workspace ? new Icons.Regular.Size20.Folder() : new Icons.Regular.Size20.BranchFork())"
                             OnClick="() => OpenTool(item, target)" />
         }
+
+        // A repository's own tool can be changed or removed in its file.
+        if (item.Entries[0] is { RepositoryTool: { } tool, Repository: { } repository } toolEntry)
+        {
+            <FluentDivider />
+            <FluentMenuItem Label="Edit Tool" IconStart="@(new Icons.Regular.Size20.Edit())"
+                            OnClick="() => EditRepositoryTool(repository, tool)" />
+            <FluentMenuItem Label="Delete Tool…" Class="danger-menu-item" IconStart="@(new Icons.Regular.Size20.Delete())"
+                            OnClick="() => AskToDeleteRepositoryTool(toolEntry)" />
+        }
     };
+
+    // Opens a tab to edit a repository's tool, or shows it if it's already open.
+    private void EditRepositoryTool(WorkspaceRepository repository, RepositoryTool tool)
+    {
+        CloseContextMenu();
+        if (_listing?.Workspace is { } workspace)
+        {
+            ShowTab(ToolFormTabs.OpenEdit(workspace.Id, repository.FolderName, tool));
+        }
+    }
+
+    // Asks, in the Tools section, before a repository's tool is deleted from its file.
+    private void AskToDeleteRepositoryTool(ToolEntry entry)
+    {
+        CloseContextMenu();
+        _toolFileError = null;
+        _toolToDelete = entry;
+    }
+
+    private async Task DeleteRepositoryToolAsync()
+    {
+        if (_toolToDelete is not { RepositoryTool: { } tool, Repository: { } repository } entry
+            || _listing?.Workspace is not { } workspace)
+        {
+            return;
+        }
+
+        _toolToDelete = null;
+        var folder = workspace.GetWorktreePath(repository);
+        try
+        {
+            await Task.Run(() => RepositoryToolsFileWriter.Remove(folder, tool));
+        }
+        catch (Exception ex) when (ex is RepositoryToolsFileException or IOException or UnauthorizedAccessException)
+        {
+            _toolFileError = $"Couldn't delete {entry.Tool.Name} from {repository.FolderName}'s {RepositoryToolsFile.RelativePath}. {ex.Message}";
+            return;
+        }
+
+        await UpdateToolsAsync();
+    }
 
     private void OpenRepositoryMenu(WorkspaceRepository repository, MouseEventArgs e) =>
         OpenContextMenu(e, repository.FolderName, RepositoryMenuItems(repository));
@@ -589,7 +739,8 @@ else
                         <span slot="start" class="side-panel-menu-icon">
                             <ToolImageView Image="target.Image" Fallback="target.Tool.Icon.Generic" />
                         </span>
-                        @target.Label
+                        @* The menu is the repository's, so its own tools don't need its name. *@
+                        @(target.Tool.IsRepositoryTool ? target.Tool.Name : target.Label)
                     </FluentMenuItem>
                 }
             </MenuItems>
@@ -639,6 +790,13 @@ else
     {
         CloseContextMenu();
         _startError = null;
+        if (entry.OpensTerminal && entry.Command is { } command)
+        {
+            // A repository tool's command runs in a terminal tab of its own, named after the tool.
+            StartCommandTerminal(entry, command);
+            return;
+        }
+
         if (entry.OpensTerminal)
         {
             // Opens in a tab, as the New menu's Terminal does.
@@ -773,6 +931,7 @@ else
             _ = graph.RefreshIfChangedAsync();
         }
 
+        _ = InvokeAsync(CheckRepositoryToolFilesAsync);
         OnMonitorChanged();
     }
 
@@ -789,7 +948,8 @@ else
         // In the order they started or opened, unless the user has moved them.
         _tabs = TabArrangement.Arrange(WorkspaceId, Terminals.For(WorkspaceId).Concat<IMainAreaTab>(Agents.For(WorkspaceId))
             .Concat(GitGraphs.For(WorkspaceId))
-            .Concat(HistoryTabs.For(WorkspaceId)));
+            .Concat(HistoryTabs.For(WorkspaceId))
+            .Concat(ToolFormTabs.For(WorkspaceId)));
 
         // The tab the address names, or the dashboard if it names none or the tab isn't open.
         _shown = TabId is null ? null : _tabs.FirstOrDefault(tab => tab.Id == TabId);
@@ -842,6 +1002,7 @@ else
         },
         WorkspaceTerminal => IconOf(new Icons.Regular.Size20.WindowConsole()),
         WorkspaceHistoryTab => IconOf(new Icons.Regular.Size16.History()),
+        RepositoryToolTab => IconOf(new Icons.Regular.Size16.Wrench()),
         WorkspaceGitGraph => IconOf(new Icons.Regular.Size16.BranchFork()),
         _ => null,
     };
@@ -889,6 +1050,26 @@ else
         UpdateTabs();
     }
 
+    private void StartCommandTerminal(ToolEntry entry, string command)
+    {
+        _startError = null;
+        if (_listing?.Workspace is not { } workspace)
+        {
+            return;
+        }
+
+        try
+        {
+            ShowTab(Terminals.StartCommand(workspace, entry.Path, entry.Tool.Name, command));
+        }
+        catch (Exception ex) when (ex is IOException or System.Runtime.InteropServices.ExternalException)
+        {
+            _startError = $"Couldn't start {entry.Label}. {ex.Message}";
+        }
+
+        UpdateTabs();
+    }
+
     private async Task StartAgentAsync(AgentDefinition definition, WorkspaceRepository? repository)
     {
         CloseContextMenu();
@@ -928,6 +1109,7 @@ else
             WorkspaceTerminal terminal => Terminals.CloseAsync(terminal),
             WorkspaceGitGraph graph => CloseGraph(graph),
             WorkspaceHistoryTab history => CloseHistory(history),
+            RepositoryToolTab newTool => CloseNewTool(newTool),
             _ => Task.CompletedTask,
         };
         UpdateTabs();
@@ -938,6 +1120,47 @@ else
     {
         HistoryTabs.Close(history);
         return Task.CompletedTask;
+    }
+
+    private Task CloseNewTool(RepositoryToolTab tab)
+    {
+        ToolFormTabs.Close(tab);
+        return Task.CompletedTask;
+    }
+
+    // The Tools section's + menu: a tool for a repository, kept in its own file, or a global one, in the settings.
+    private void OpenAddToolMenu(MouseEventArgs e) => OpenContextMenu(e, "Add a tool", AddToolMenuItems());
+
+    private RenderFragment AddToolMenuItems() => __builder =>
+    {
+        <FluentMenuItem Label="Repository Tool" Disabled="@(_listing?.Workspace?.Repositories.Count is not > 0)"
+                        Title="A tool kept in a repository's .tammi/tools.jsonc, offered wherever the repository is"
+                        IconStart="@(new Icons.Regular.Size20.BranchFork())" OnClick="OpenNewRepositoryTool" />
+        <FluentMenuItem Label="Global Tool" Title="A tool kept in the settings, offered in every workspace"
+                        IconStart="@(new Icons.Regular.Size20.Settings())" OnClick="OpenToolSettings" />
+    };
+
+    // Opens the New Repository Tool tab, or shows it if it's already open.
+    private void OpenNewRepositoryTool()
+    {
+        CloseContextMenu();
+        if (_listing?.Workspace is { } workspace)
+        {
+            ShowTab(ToolFormTabs.OpenNew(workspace.Id));
+        }
+    }
+
+    private void OpenToolSettings()
+    {
+        CloseContextMenu();
+        Navigation.NavigateTo(AppRoutes.SettingsTools);
+    }
+
+    // The tool was added to its repository's file, or changed there: the tab closes, and the Tools section shows it.
+    private async Task OnRepositoryToolSavedAsync(RepositoryToolTab tab)
+    {
+        await CloseTabAsync(tab);
+        await UpdateToolsAsync();
     }
 
     // Opens the History tab, or shows it if it's already open.
