@@ -1,0 +1,320 @@
+@using Deosrc.Tammi.Core.Platform
+@using Deosrc.Tammi.Core.Tools
+@inject IFolderPicker FolderPicker
+
+@* A repository tool tab's content: a form that adds a tool to a repository's .tammi/tools.jsonc, creating the file if
+   it doesn't exist, or changes one there. What's written is kept with the tab, so it's still there after switching
+   tabs. *@
+<div class="new-repository-tool">
+    <h2>@(Tab.IsEdit ? "Edit Repository Tool" : "New Repository Tool")</h2>
+    @if (Tab.IsEdit)
+    {
+        <p class="settings-help settings-intro">
+            Changes the tool in <code class="selectable">@($"{Draft.RepositoryFolderName}/{RepositoryToolsFile.RelativePath}")</code>,
+            where it is in the file. Commit the file to share the change.
+        </p>
+    }
+    else
+    {
+        <p class="settings-help settings-intro">
+            A repository tool runs a command within a repository, e.g. to build, test or run an application. It's kept in the repository
+            at <code>@RepositoryToolsFile.RelativePath</code> and should be committed to git so that it is available in all of your
+            workspaces and for anyone opening this repository in Tammi. For a tool only you use, add a global tool instead in
+            <FluentLink Href="@AppRoutes.SettingsTools">Settings</FluentLink>.
+        </p>
+    }
+    <form class="settings-field-group" @onsubmit="SaveAsync">
+        @* An edited tool stays in its repository's file. *@
+        @if (!Tab.IsEdit && Workspace.Repositories.Count > 1)
+        {
+            <FluentSelect Label="Repository" Items="RepositoryNames" Value="@Draft.RepositoryFolderName"
+                          ValueChanged="@((string? name) => SetRepository(name))" />
+        }
+
+        <div>
+            <FluentTextInput Label="Name" Width="100%" Immediate="true" Required="true" @bind-Value="Draft.Name" />
+            <p class="settings-help">The name of the tool as it appears in the Tools section.</p>
+        </div>
+
+        <div>
+            <FluentTextInput Label="Command" Width="100%" Immediate="true" Required="true" @bind-Value="Draft.Command" />
+            <p class="settings-help">The command to start the tool, e.g. <code>npm test</code>.</p>
+        </div>
+
+        <div>
+            @* The Choose button is inside the input, at its end, so it lines up with it. *@
+            <FluentTextInput Label="Working directory" Width="100%" Immediate="true" Placeholder="The repository's folder"
+                             @bind-Value="WorkingDirectory">
+                <EndTemplate>
+                    <FluentButton Appearance="ButtonAppearance.Transparent" Size="ButtonSize.Small"
+                                  Title="Choose the folder with the system's dialog" OnClick="ChooseFolderAsync">Choose…</FluentButton>
+                </EndTemplate>
+            </FluentTextInput>
+            @if (WorkingDirectoryError is { } workingDirectoryError)
+            {
+                <p class="error"><CopyOnClick>@workingDirectoryError</CopyOnClick></p>
+            }
+            <p class="settings-help">
+                The working directory used when running the tool, relative to the repository's folder, e.g. <code>src/Api</code>. Leave
+                empty to use the repository's folder. The working directory must be within the repository.
+            </p>
+        </div>
+
+        <div>
+            <FluentRadioGroup TValue="RepositoryToolLaunch" Label="Kind of program" Orientation="Orientation.Vertical"
+                              @bind-Value="Draft.Launch">
+                <FluentRadio Value="RepositoryToolLaunch.Terminal" Label="Command-line program, run in a terminal tab" />
+                <FluentRadio Value="RepositoryToolLaunch.Shell" Label="Desktop app, run detached from Tammi" />
+            </FluentRadioGroup>
+            <p class="settings-help">
+                @if (Draft.Launch == RepositoryToolLaunch.Terminal)
+                {
+                    <text>
+                        For programs that run in a terminal, e.g. a build, the tests or a dev server. The command runs
+                        in a new terminal tab, where its output can be seen and typed into. It ends when the tab is
+                        closed or Tammi exits.
+                    </text>
+                }
+                else
+                {
+                    <text>
+                        For apps with a window of their own, e.g. an editor or a database client. The command runs
+                        detached from Tammi, without a terminal, so the app stays open when Tammi exits. It's run by
+                        <code>/bin/sh</code> on Linux and PowerShell on Windows.
+                    </text>
+                }
+            </p>
+        </div>
+
+        <div>
+            <span class="new-repository-tool-label">Operating systems</span>
+            <p class="settings-help new-repository-tool-choices-help">
+                The operating systems to show the tool for. This can be used to exclude bash scripts on Windows for example.
+            </p>
+            <div class="settings-field-row new-repository-tool-choices">
+                @foreach (var (name, label) in OperatingSystems)
+                {
+                    <FluentCheckbox @key="BoxKey(name)" @ref="_boxes[name]" Label="@label"
+                                    Value="RepositoryToolDraft.IsTicked(Draft.OperatingSystems, name)"
+                                    ValueChanged="@((bool on) => Tick(Draft.OperatingSystems, OperatingSystemNames, name, on))" />
+                }
+            </div>
+        </div>
+
+        <div>
+            <span class="new-repository-tool-label">Architectures</span>
+            <p class="settings-help new-repository-tool-choices-help">
+                The processor architectures the tool can run on.
+            </p>
+            <div class="settings-field-row new-repository-tool-choices">
+                @foreach (var name in Architectures)
+                {
+                    <FluentCheckbox @key="BoxKey(name)" @ref="_boxes[name]" Label="@name"
+                                    Value="RepositoryToolDraft.IsTicked(Draft.Architectures, name)"
+                                    ValueChanged="@((bool on) => Tick(Draft.Architectures, Architectures, name, on))" />
+                }
+            </div>
+        </div>
+
+        @if (_error is not null)
+        {
+            <PanelMessage OnDismiss="() => _error = null">@_error</PanelMessage>
+        }
+
+        <div class="settings-field-actions">
+            <FluentButton Type="ButtonType.Submit" Appearance="ButtonAppearance.Primary" Loading="_adding"
+                          Disabled="@(!CanAdd)">@(Tab.IsEdit ? "Save Tool" : "Add Tool")</FluentButton>
+            <FluentButton OnClick="() => OnCancel.InvokeAsync()">Cancel</FluentButton>
+        </div>
+    </form>
+</div>
+
+@code {
+    private static readonly (string Name, string Label)[] OperatingSystems =
+        [("linux", "Linux"), ("macos", "macOS"), ("windows", "Windows")];
+
+    private static readonly string[] OperatingSystemNames = [.. OperatingSystems.Select(system => system.Name)];
+
+    private static readonly string[] Architectures = ["x64", "x86", "arm64", "arm"];
+
+    private string? _error;
+
+    // The operating system and architecture tick boxes, by name, and how many times each has been made again (see Tick).
+    private readonly Dictionary<string, FluentCheckbox> _boxes = [];
+    private readonly Dictionary<string, int> _remade = [];
+
+    // The tick box clicked when its group was made again, to focus once it's shown.
+    private string? _focusBox;
+
+    // Why the folder chosen with the system's dialog can't be the working directory, until another is chosen or typed.
+    private string? _chosenFolderError;
+    private bool _adding;
+
+    /// <summary>
+    /// The workspace, whose repositories the tool can be added to. A repository's tab passes a workspace of its own
+    /// repository (see <see cref="StandaloneRepository.WorkspaceOf"/>).
+    /// </summary>
+    [Parameter, EditorRequired]
+    public Deosrc.Tammi.Core.Workspaces.Workspace Workspace { get; set; } = null!;
+
+    /// <summary>
+    /// The tab, which keeps what's written.
+    /// </summary>
+    [Parameter, EditorRequired]
+    public RepositoryToolTab Tab { get; set; } = null!;
+
+    /// <summary>
+    /// Called once the tool has been added to the file, or changed there, with the repository whose file it is.
+    /// </summary>
+    [Parameter]
+    public EventCallback<WorkspaceRepository> OnSaved { get; set; }
+
+    /// <summary>
+    /// Called when the user cancels, to close the tab.
+    /// </summary>
+    [Parameter]
+    public EventCallback OnCancel { get; set; }
+
+    private RepositoryToolDraft Draft => Tab.Draft;
+
+    private IEnumerable<string> RepositoryNames => Workspace.Repositories.Select(repository => repository.FolderName);
+
+    private WorkspaceRepository? Repository =>
+        Workspace.Repositories.FirstOrDefault(repository => repository.FolderName == Draft.RepositoryFolderName)
+        ?? Workspace.Repositories.FirstOrDefault();
+
+    private bool FileExists => Repository is { } repository
+        && File.Exists(RepositoryToolsFile.PathIn(Workspace.GetWorktreePath(repository)));
+
+    private bool CanAdd => !_adding && Repository is not null && WorkingDirectoryError is null
+        && !string.IsNullOrWhiteSpace(Draft.Name) && !string.IsNullOrWhiteSpace(Draft.Command);
+
+    // What's wrong with the working directory, shown under it: the folder chosen, or what's typed, checked as the file's
+    // reader checks it.
+    private string? WorkingDirectoryError =>
+        _chosenFolderError
+        ?? (RepositoryToolsFile.CheckWorkingDirectory(Draft.WorkingDirectory, out _) is { } problem
+            ? $"The working directory {problem}."
+            : null);
+
+    private string WorkingDirectory
+    {
+        get => Draft.WorkingDirectory;
+        set
+        {
+            Draft.WorkingDirectory = value;
+            _chosenFolderError = null;
+        }
+    }
+
+    protected override void OnParametersSet()
+    {
+        // The first repository, until another is chosen.
+        Draft.RepositoryFolderName = Repository?.FolderName;
+    }
+
+    private string BoxKey(string name) => $"{name}:{_remade.GetValueOrDefault(name)}";
+
+    // Ticks or unticks an operating system or architecture. Unticking the last one ticks them all again, but a box that
+    // has been clicked shows its clicks, not what it's given: once clicked, Fluent's tick box no longer follows its
+    // checked attribute. So the group's boxes are made again, all ticked, and the one clicked is focused as before.
+    private void Tick(ISet<string> chosen, IReadOnlyCollection<string> all, string name, bool ticked)
+    {
+        RepositoryToolDraft.Tick(chosen, all, name, ticked);
+        if (RepositoryToolDraft.IsTicked(chosen, name) != ticked)
+        {
+            foreach (var box in all)
+            {
+                _remade[box] = _remade.GetValueOrDefault(box) + 1;
+            }
+
+            _focusBox = name;
+        }
+    }
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (_focusBox is { } name)
+        {
+            _focusBox = null;
+            if (_boxes.TryGetValue(name, out var box))
+            {
+                await box.FocusAsync();
+            }
+        }
+    }
+
+    private void SetRepository(string? name)
+    {
+        Draft.RepositoryFolderName = name;
+        _chosenFolderError = null;
+        _error = null;
+    }
+
+    // Chooses the working directory with the system's dialog, as a path from the repository's folder.
+    private async Task ChooseFolderAsync()
+    {
+        if (Repository is not { } repository)
+        {
+            return;
+        }
+
+        var root = Workspace.GetWorktreePath(repository);
+        var current = string.IsNullOrWhiteSpace(Draft.WorkingDirectory)
+            ? root
+            : Path.GetFullPath(Path.Combine(root, Draft.WorkingDirectory));
+        var folder = await FolderPicker.PickFolderAsync(new FolderPickerOptions
+        {
+            Title = "Choose the Working Directory",
+            InitialDirectory = Directory.Exists(current) ? current : root,
+        });
+        if (folder is null)
+        {
+            return;
+        }
+
+        var relative = Path.GetRelativePath(root, folder);
+        if (relative == ".." || relative.StartsWith(".." + Path.DirectorySeparatorChar, StringComparison.Ordinal)
+            || Path.IsPathRooted(relative))
+        {
+            _chosenFolderError = $"The working directory needs to be inside {repository.FolderName}.";
+            return;
+        }
+
+        _chosenFolderError = null;
+        Draft.WorkingDirectory = relative == "." ? string.Empty : relative.Replace(Path.DirectorySeparatorChar, '/');
+    }
+
+    private async Task SaveAsync()
+    {
+        if (!CanAdd || Repository is not { } repository)
+        {
+            return;
+        }
+
+        _adding = true;
+        _error = null;
+        var folder = Workspace.GetWorktreePath(repository);
+        var tool = Draft.ToTool();
+        try
+        {
+            var original = Tab.Original;
+            await Task.Run(() => original is null
+                ? RepositoryToolsFileWriter.Add(folder, tool)
+                : RepositoryToolsFileWriter.Replace(folder, original, tool));
+        }
+        catch (Exception ex) when (ex is RepositoryToolsFileException or IOException or UnauthorizedAccessException)
+        {
+            _error = ex is RepositoryToolsFileException
+                ? $"Couldn't {(Tab.IsEdit ? "save" : "add")} the tool. {ex.Message}"
+                : $"Couldn't write {repository.FolderName}'s {RepositoryToolsFile.RelativePath}. {ex.Message}";
+            return;
+        }
+        finally
+        {
+            _adding = false;
+        }
+
+        await OnSaved.InvokeAsync(repository);
+    }
+}

@@ -77,33 +77,118 @@ public sealed class WorkspaceTools
     }
 
     /// <summary>
+    /// The entries of the tools a repository defines for itself (see <see cref="RepositoryToolsFile"/>) that are offered
+    /// on this computer's operating system and architecture, in the file's order.
+    /// </summary>
+    /// <param name="workspace">The workspace.</param>
+    /// <param name="repository">The repository, which only its own tools are offered for.</param>
+    /// <param name="file">The tools the repository's file defines.</param>
+    /// <returns>
+    /// An entry for each tool, run in its working directory. A tool that runs in a terminal tab opens a terminal, with
+    /// <see cref="ToolEntry.Command"/> to type into it. One run by the shell has a request to start the platform's
+    /// shell with the command, without a window. In a workspace with several repositories, each is labelled with its
+    /// repository's folder name, e.g. <c>Build (api)</c>, as the Tools section lists every repository's tools together.
+    /// </returns>
+    public IReadOnlyList<ToolEntry> GetRepositoryToolEntries(
+        Workspace workspace,
+        WorkspaceRepository repository,
+        RepositoryToolsFile file)
+    {
+        ArgumentNullException.ThrowIfNull(workspace);
+        ArgumentNullException.ThrowIfNull(repository);
+        ArgumentNullException.ThrowIfNull(file);
+
+        var repositoryFolder = workspace.GetWorktreePath(repository);
+        var entries = new List<ToolEntry>();
+        foreach (var tool in file.Tools.Where(tool => tool.IsOfferedHere()))
+        {
+            var folder = tool.WorkingDirectory is null
+                ? repositoryFolder
+                : Path.GetFullPath(Path.Combine(repositoryFolder, tool.WorkingDirectory));
+            var terminal = tool.Launch == RepositoryToolLaunch.Terminal;
+            var shell = terminal ? null : ShellRequest(tool.Command) with { WorkingDirectory = folder };
+            var definition = new ToolDefinition
+            {
+                Name = tool.Name,
+                Kind = ToolKind.Folder,
+                Scope = ToolScope.Repository,
+                Executable = shell?.FileName ?? string.Empty,
+                Arguments = shell?.Arguments ?? [],
+                Icon = new ToolIconSettings
+                {
+                    Source = ToolIconSource.Generic,
+                    Generic = terminal ? ToolIcon.Terminal : ToolIcon.Application,
+                },
+                OpensTerminal = terminal,
+                RepositoryFolderName = repository.FolderName,
+            };
+            var label = workspace.Repositories.Count > 1 ? $"{tool.Name} ({repository.FolderName})" : tool.Name;
+            entries.Add(new ToolEntry(definition, label, folder, repository, shell)
+            {
+                Command = tool.Command,
+                RepositoryTool = tool,
+            });
+        }
+
+        return entries;
+    }
+
+    // Runs a command with the platform's shell, without a window: PowerShell on Windows (as the terminal's default
+    // shell is), whose arguments are parsed as other programs' are, unlike cmd's; and sh elsewhere.
+    private ProcessRequest ShellRequest(string command)
+    {
+        if (!OperatingSystem.IsWindows())
+        {
+            return new ProcessRequest("/bin/sh", "-c", command);
+        }
+
+        var powerShell = _processLauncher.FindExecutable("pwsh")
+            ?? Path.Combine(Environment.SystemDirectory, "WindowsPowerShell", "v1.0", "powershell.exe");
+        return new ProcessRequest(powerShell, "-NoLogo", "-NoProfile", "-NonInteractive", "-Command", command)
+        {
+            HideWindow = true,
+        };
+    }
+
+    /// <summary>
     /// What a Local Repository outside any workspace can be opened in: the Terminal tool's entry, then the entries of
     /// each enabled tool whose executable is found and that is offered for a repository, in the order of
-    /// <see cref="ToolSettings.Tools"/>.
+    /// <see cref="ToolSettings.Tools"/>, then the repository's own tools (see <see cref="GetRepositoryToolEntries"/>).
     /// </summary>
     /// <param name="repositoryPath">The full path of the repository's working directory.</param>
     /// <param name="settings">The Tools settings.</param>
+    /// <param name="repositoryTools">The tools the repository's own file defines, or <c>null</c> for none.</param>
     /// <remarks>It reads the repository's folders to find files.</remarks>
-    public IReadOnlyList<ToolEntry> GetEntriesForRepository(string repositoryPath, ToolSettings settings)
+    public IReadOnlyList<ToolEntry> GetEntriesForRepository(
+        string repositoryPath,
+        ToolSettings settings,
+        RepositoryToolsFile? repositoryTools = null)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(repositoryPath);
         ArgumentNullException.ThrowIfNull(settings);
 
         var workspace = StandaloneRepository.WorkspaceOf(repositoryPath);
-        return GetEntries(workspace, workspace.Repositories[0], settings);
+        var repository = workspace.Repositories[0];
+        return repositoryTools is null
+            ? GetEntries(workspace, repository, settings)
+            : [.. GetEntries(workspace, repository, settings), .. GetRepositoryToolEntries(workspace, repository, repositoryTools)];
     }
 
     /// <summary>
     /// Groups the entries of the Workspace Folder and its repositories by tool, so each tool is listed once, whatever its
     /// kind, with the places it can be launched.
     /// </summary>
-    /// <param name="tools">The tools, in the order they're offered (see <see cref="ToolSettings.Tools"/>).</param>
+    /// <param name="tools">The tools (see <see cref="ToolSettings.Tools"/>).</param>
     /// <param name="workspaceEntries">The Workspace Folder's entries (see <see cref="GetEntries"/>).</param>
     /// <param name="repositoryEntries">Each repository's entries, in the workspace's repository order.</param>
     /// <param name="singleRepositoryTarget">
     /// What a folder tool's launch opens in a workspace with one repository (see <see cref="ToolItem.DefaultEntry"/>).
     /// </param>
-    /// <returns>An item for each tool that has an entry, ordered as <paramref name="tools"/>.</returns>
+    /// <returns>
+    /// An item for each tool that has an entry, in its <see cref="ToolItem.Group"/>: the Terminal, then the file manager,
+    /// then Tammi's other tools alphabetically by their names, then the repositories' tools alphabetically (ties keep
+    /// the order of <paramref name="tools"/>, then of the first entries).
+    /// </returns>
     public static IReadOnlyList<ToolItem> GroupByTool(
         IReadOnlyList<ToolDefinition> tools,
         IReadOnlyList<ToolEntry> workspaceEntries,
@@ -117,10 +202,24 @@ public sealed class WorkspaceTools
         // A file tool's Workspace Folder entries are for the files of every repository, so they aren't a place of their
         // own: they're the same files as the repositories' entries.
         var groups = new Dictionary<int, (List<ToolEntry> Workspace, List<ToolEntry> Repositories)>();
+
+        // Tools that aren't in the list (e.g. repositories' own tools) come after it, in the order they're first seen.
+        var others = new List<ToolDefinition>();
         (List<ToolEntry> Workspace, List<ToolEntry> Repositories) GroupOf(ToolEntry entry)
         {
-            var index = IndexOf(tools, entry.Tool);
-            var key = index < 0 ? int.MaxValue : index;
+            var key = IndexOf(tools, entry.Tool);
+            if (key < 0)
+            {
+                key = IndexOf(others, entry.Tool);
+                if (key < 0)
+                {
+                    others.Add(entry.Tool);
+                    key = others.Count - 1;
+                }
+
+                key += tools.Count;
+            }
+
             if (!groups.TryGetValue(key, out var group))
             {
                 group = ([], []);
@@ -140,9 +239,14 @@ public sealed class WorkspaceTools
             GroupOf(entry).Repositories.Add(entry);
         }
 
+        // The Terminal comes first, then the file manager, then Tammi's other tools alphabetically by the name shown,
+        // then the repositories' tools alphabetically.
         return groups
             .OrderBy(group => group.Key)
             .Select(group => CreateItem(group.Value.Workspace, group.Value.Repositories, singleRepositoryTarget))
+            .OrderBy(item => item.Group)
+            .ThenBy(item => item.Tool.Id switch { "terminal" => 0, "file-manager" => 1, _ => 2 })
+            .ThenBy(item => item.Label, StringComparer.CurrentCultureIgnoreCase)
             .ToArray();
     }
 
@@ -242,7 +346,7 @@ public sealed class WorkspaceTools
         _processLauncher.StartDetached(request with
         {
             FileName = executable,
-            HideWindow = OperatingSystem.IsWindows() && IsBatchFile(executable),
+            HideWindow = request.HideWindow || (OperatingSystem.IsWindows() && IsBatchFile(executable)),
         });
     }
 

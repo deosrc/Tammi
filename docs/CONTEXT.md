@@ -14,7 +14,8 @@ with a view of their git state, AI agents working on the tasks, and shortcuts in
 ## Principles
 
 - **Tammi never requires changes to repositories.** It works without adding files, config or commits
-  to any repository. Its own files live in the workspace's `.tammi/` folder and in app data. It changes a repository's
+  to any repository. Its own files live in the workspace's `.tammi/` folder and in app data. A repository can
+  choose to define its own tools (see [Repository tools](#tools)), but needn't. Tammi changes a repository's
   [local hooks](#git) only when the user edits them.
 - **Tammi only reads from integrations**, except that it adds SSH keys to an account when the user asks and the
   token allows it.
@@ -45,6 +46,7 @@ with a view of their git state, AI agents working on the tasks, and shortcuts in
 | **Supported Agent** | An agent CLI that Tammi knows how to start, with a built-in Agent Definition (e.g. Claude Code). It's always offered and isn't configured by the user. |
 | **Custom Agent** | An agent CLI the user sets up with their own Agent Definition (e.g. Codex CLI or Gemini CLI). |
 | **Tools** | Actions that open the workspace or a repository in a tool (IDE, terminal, file manager, …). |
+| **Repository Tool** | A command a repository defines for itself in its `.tammi/tools.jsonc` (e.g. to build or run it), offered as a tool when the repository is in a workspace. |
 | **Visualiser** | A separate window that draws every workspace as a ball of animated plasma, grouped by source, with its agents orbiting it, so the status of everything can be seen at a glance. See [Visualiser](#visualiser-window). |
 
 ## Core Flow: Creating a Workspace
@@ -713,9 +715,9 @@ Settings are grouped into sections, listed in a vertical tab list down the left 
   - What tools open for a workspace with only one repository: the repository (the default) or the Workspace Folder
     (see [Tools](#tools)).
   - The tools (see [Tools](#tools)). First Terminal, with the terminal shell's settings (below). Then the other
-    predefined tools, each with whether its executable was found (and where), what it opens, its scope (folder tools)
+    predefined tools (the file manager first, then the others alphabetically), each with whether its executable was found (and where), what it opens, its scope (folder tools)
     and its command. Then the custom tools, added as a folder or file tool (which can't be changed afterwards), then
-    edited, reordered and removed like Custom Agents. Each shows its kind, whether its executable was found, the
+    edited and removed like Custom Agents (but not reordered: they're listed alphabetically when the page opens, and stay put as they're edited). Each shows its kind, whether its executable was found, the
     placeholders it can use, warnings for placeholders it can't use or that don't exist, and the command it starts. A
     **Look again** button finds the executables and icons again, e.g. after installing a tool.
   - A custom tool's settings are hidden until its card is expanded (with the arrow in its heading), except for a tool
@@ -846,7 +848,8 @@ are left to other tools for now.
   predefined folder tools open it, and new custom folder tools start with it as their argument.
 - **Scope** sets what a folder tool is offered for: the Workspace Folder, the repositories, or both (the default).
   File tools have no scope: they open the files they find, wherever they find them, so they're offered for both.
-- The side panel's **Tools section** lists each tool once, whatever its kind, in the order tools are offered. Each
+- The side panel's **Tools section** lists each tool once, whatever its kind, in this order: the Terminal, then the file manager; Tammi's other tools (predefined and
+  custom) alphabetically by the name shown; then the repositories' own tools, alphabetically. Each
   tool has **places** it can be launched, which its menu lists (right-click it, or use its ⋮ button), even where
   several start the same command: for a folder tool, **Workspace** and then **Repository: `<name>`** for each
   repository; for a file tool, each file it found, with its repository. Clicking a tool launches it directly when it
@@ -867,7 +870,7 @@ are left to other tools for now.
   - on Windows, as the icon the shell shows for the executable. A batch file (e.g. VS Code's `bin\code.cmd`) uses the
     icon of the executable with its name in the folder above (`Code.exe`), if there is one.
 - **Predefined tools** come with Tammi, built as ordinary tool definitions. They can be enabled or disabled, but not
-  changed or removed. They're offered first, then the **custom tools**, in the user's order:
+  changed or removed. The Tools section lists them, and the **custom tools**, as above:
   - **Terminal** is special: it opens one of Tammi's own terminals in a new tab of the Workspace View (in the
     `{PreferredFolder}`), rather than starting an app, so it's the same as **+** → Terminal, which stays. It has
     no executable and is always enabled: Settings has no switch for it. It's always first, in Settings and in the
@@ -887,6 +890,80 @@ are left to other tools for now.
 - Every other tool is an external app, and **keeps running when Tammi exits**. On Linux they're started in their own session (with
   `setsid`), without Tammi's terminal or output. On Windows, a batch file (e.g. a launcher script on the search path)
   runs without a console window. A file tool starts in the file's folder, and a folder tool in its folder.
+- **Repository tools** are commands a repository defines for itself, in `.tammi/tools.jsonc` in its own folder, e.g.
+  to build, test or run it. They're offered in the Workspace View when the repository is in the workspace, after the
+  other tools, and in the repository card's **Tools** submenu, and in the Tools section of a repository's tab opened
+  from the Repositories Tab. They're only offered for their own repository, and can't be enabled, disabled or changed
+  in Settings: the file is the repository's.
+  - The file is JSON, with comments and trailing commas allowed, and its setting names are matched ignoring case:
+
+    ```jsonc
+    {
+      "tools": [
+        {
+          "name": "Run the API",              // required
+          "command": "dotnet run",            // required: as typed into a shell
+          "workingDirectory": "src/Api",      // optional: relative to the repository's folder (the default)
+          "type": "terminal",                 // optional: "terminal" (the default) or "shell"
+          "os": ["linux", "windows"],         // optional: "linux", "macos", "windows", one or a list (default: all)
+          "architecture": "x64"               // optional: e.g. "x64" or "arm64", one or a list (default: all)
+        }
+      ]
+    }
+    ```
+  - **Type:** `terminal` opens a terminal tab (in the Workspace View, or the repository's tab), named after the tool, in its working directory,
+    and types the command into the terminal shell once the shell has started (when it first writes, e.g. its prompt,
+    or after five seconds), followed by Enter. The shell stays open when the command ends. `shell` runs the command in
+    the background, without a window or output, with `/bin/sh -c` on Linux or PowerShell's `-Command` on Windows
+    (`pwsh`, or Windows PowerShell without it). Like other external tools, it keeps running when Tammi exits.
+  - A tool is only offered on the operating systems and architectures it lists. Two tools can share a name if they're
+    for different ones (e.g. a `Build` for Linux and another for Windows).
+  - In a workspace with several repositories, the Tools section adds the repository's folder name to each repository
+    tool's name, e.g. `Build (api)`. Its tooltip shows the command, and its icon is the generic terminal icon
+    (`terminal`) or application icon (`shell`).
+  - A working directory must stay inside the repository. A tool with a mistake (no name or command, an unknown type,
+    operating system or architecture, a working directory outside the repository, or the same name as an earlier tool
+    for the same platform) is left out, and the Tools section shows what's wrong under the tools, for each repository
+    with problems. A setting Tammi doesn't know is reported but the tool is still offered. A file that isn't valid JSON
+    offers no tools, and says so. A missing file is not a problem.
+  - **Adding a tool:** the Tools section's **+** button (in the Workspace View and a repository's tab) opens a menu of
+    **Repository Tool** and **Global Tool**. Global Tool goes to Settings → Tools, where custom tools are added.
+    Repository Tool opens the **New Repository Tool** tab (one per workspace or repository's tab, closed with its ×
+    like any tab), unless the workspace has no repositories. Its form has the repository (when the workspace has
+    several), the name, the command, the working directory (typed, or chosen with the system's folder dialog from the
+    **Choose…** button in the field), the kind of program, and the operating systems and architectures (`x64`, `x86`,
+    `arm64` and `arm`) it's for. It keeps what's written while other tabs are shown.
+    - The working directory is checked as it's typed or chosen, and the field says under it if it's absolute or
+      outside the repository. The tool can't be added until it's fixed.
+    - **Kind of program** sets the type: a **command-line program** (e.g. a build, the tests or a dev server) runs in
+      a terminal tab (`terminal`), and ends when the tab is closed or Tammi exits; a **desktop app** (e.g. an editor)
+      runs detached from Tammi (`shell`), so it stays open when Tammi exits.
+    - The operating systems and architectures are tick boxes, all ticked at first, as a tool is offered on every one
+      unless it says otherwise. At least one stays ticked: unticking the last ticks them all again. With all ticked,
+      the file names none, so the tool is offered on every one, including those the form doesn't list.
+    - **Add Tool** adds the tool to the repository's file, creating the file (and `.tammi/`) if it doesn't exist, then
+      closes the tab, and the Tools section lists it. The tool goes after the last one in the list, indented like it,
+      with only the settings that aren't defaults, and the rest of the file (comments, layout, line endings and a byte
+      order mark) is kept. A file with no `tools` list gets one.
+    - It isn't added, and the form says why, if the file isn't valid JSON or isn't an object with a `tools` list, or
+      if the tool would have a problem (e.g. the name of another tool for the same platform), as the file is checked
+      as it would be read.
+    - The form says the file is the repository's, and that committing it shares the tool.
+  - **Editing and deleting a tool:** a repository tool's menu (right-click it, or its ⋮ button) has, after its places, a
+    divider, then **Edit Tool** and **Delete Tool…**.
+    - Edit Tool opens a tab named `Edit <tool name>` (one for each tool, like the New Repository Tool tab otherwise),
+      with the same form filled in from the file, without the repository, which can't be changed. **Save Tool** writes
+      the tool where it was in the list, indented like it, keeping the rest of the file, then closes the tab. Comments
+      inside the tool's own object aren't kept.
+    - Delete Tool… asks first, in the Tools section, as the file is shared once it's committed. Deleting removes the
+      tool with the comma after it, and its line if it's on one of its own, with a comment after it on that line. The
+      last tool in the list takes the comma before it instead.
+    - Either is checked as the file would be read, as adding is. The tool is found in the file as it was when the tools
+      were read: if it's been changed in the file since, nothing is changed, and the form or the Tools section says so.
+  - The file is read when the tools are worked out, and again when it may have changed, so editing it or checking out
+    a branch that changes it updates the tools. In a workspace, that's whenever something in the repository changes
+    (as seen by its git status). A repository's tab watches the repository's own folder (not its subfolders) and its
+    `.tammi` folder.
 - The entries are worked out when the workspace's tab opens, and again when the workspace or the settings change.
 
 ## Agents

@@ -144,6 +144,12 @@ a {
   color: var(--color-text-muted);
 }
 
+/* Fluent's link has whitespace around the slot in its shadow DOM, which shows as a space after the link's text, e.g.
+   before a full stop. As an inline block, the whitespace at its ends is dropped. */
+fluent-link {
+  display: inline-block;
+}
+
 .error {
   color: var(--color-error);
 }
@@ -978,6 +984,48 @@ a {
 
 .workspace-history h2 {
   margin-top: 0;
+}
+
+/* The New Repository Tool tab: a form to add a tool to a repository's .tammi/tools.jsonc. */
+.new-repository-tool {
+  flex: 1;
+  min-height: 0;
+  padding: var(--space-4);
+  overflow-y: auto;
+}
+
+.new-repository-tool h2 {
+  margin-top: 0;
+}
+
+.new-repository-tool form {
+  max-width: 600px;
+  margin-top: var(--space-4);
+}
+
+/* A field's error, under it, like its help. */
+.new-repository-tool .error {
+  margin: var(--space-1) 0 0;
+  font-size: var(--font-size-small);
+}
+
+/* The label of a group of tick boxes, styled like a Fluent field's own label above it, as the fields around it have. */
+.new-repository-tool-label {
+  display: block;
+  margin-bottom: 2px;
+  font-size: var(--fontSizeBase300);
+  font-weight: var(--fontWeightRegular);
+  line-height: var(--lineHeightBase300);
+}
+
+/* Help that comes before the choices it's about, between them and their label. */
+.new-repository-tool-choices-help {
+  margin: 0 0 var(--space-2);
+}
+
+/* Tick boxes in a row, far enough apart that each label is clearly its own box's. */
+.new-repository-tool .new-repository-tool-choices {
+  gap: var(--space-6);
 }
 
 .workspace-history .agent-session-list {
@@ -2287,4 +2335,11 @@ fluent-menu-list {
     border: 1px solid var(--neutral-stroke-rest);
     border-radius: 6px;
     box-shadow: 0 8px 24px rgba(0, 0, 0, .3);
+}
+
+/* Cards listed one under another. */
+.settings-card-stack {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
 }
