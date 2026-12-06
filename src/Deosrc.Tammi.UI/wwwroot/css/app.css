@@ -2132,6 +2132,11 @@ fluent-link {
   gap: var(--space-1);
 }
 
+/* Home's progress bar while workspace status is being read. */
+.home-refreshing {
+  width: 100%;
+}
+
 /* A workspace's agents on Home: an indicator for each, in the order they started. */
 .workspace-agents {
   display: flex;

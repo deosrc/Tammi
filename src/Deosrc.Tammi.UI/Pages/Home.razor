@@ -91,6 +91,12 @@
         </FluentCard>
     }
 
+    @if (_refreshing)
+    {
+        @* Shown while the git commands that read the workspaces' status are running. *@
+        <FluentProgressBar Class="home-refreshing" aria-label="Reading workspace status" />
+    }
+
     @if (_indexProblem is not null)
     {
         <FluentMessageBar Intent="MessageBarIntent.Error" Layout="MessageBarLayout.MultiLine" AllowDismiss="false">
@@ -239,6 +245,7 @@
     private IReadOnlyList<WorkspaceListing>? _workspaces;
     private string? _selectedTab;
     private bool _layoutOpen;
+    private bool _refreshing;
     private string? _settingsError;
     private IDisposable? _observing;
     private string? _indexProblem;
@@ -310,7 +317,15 @@
                 var workspaces = AvailableWorkspaces().ToArray();
                 if (workspaces.Length > 0)
                 {
-                    await GitStatus.RefreshAsync(workspaces, cancellationToken);
+                    SetRefreshing(true);
+                    try
+                    {
+                        await GitStatus.RefreshAsync(workspaces, cancellationToken);
+                    }
+                    finally
+                    {
+                        SetRefreshing(false);
+                    }
                 }
 
                 await Task.Delay(SettingsStore.Current.Git.StatusRefreshInterval, cancellationToken);
@@ -320,6 +335,12 @@
         {
             // Home was left.
         }
+    }
+
+    private void SetRefreshing(bool refreshing)
+    {
+        _refreshing = refreshing;
+        OnGitStatusChanged();
     }
 
     private void OnGitStatusChanged() => InvokeAsync(() =>
