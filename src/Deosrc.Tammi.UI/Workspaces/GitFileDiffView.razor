@@ -1,17 +1,28 @@
 @using Deosrc.Tammi.Core.Git
 @using Deosrc.Tammi.Core.Settings
+@using Deosrc.Tammi.Core.Windowing
 @implements IAsyncDisposable
 @inject ISettingsStore Settings
 @inject IJSRuntime JS
 @inject GitGraphViewOptions Options
+@inject LayoutStateStore LayoutStore
 @* A file's diff, shown in place of the git graph: the file's path, a button for the diff settings and a close button that goes back to the graph,
    then the changed lines, unified or side by side as the settings say. Side by side falls back to unified when the
    space is too narrow for two columns. *@
 
-<section class="git-diff" aria-label="File diff">
+<section class="git-diff" aria-label="File diff" @ref="_root">
     <header class="git-diff-header">
         <span class="git-diff-title" title="@Title">@Title</span>
         <span class="git-diff-source">@SourceText</span>
+        @if (Graph.DiffTarget?.Source == GitDiffSource.ConflictSides)
+        {
+            @* Staging needs every part both sides changed differently to be chosen. *@
+            <span class="git-diff-source-note">@(Graph.UndecidedConflicts == 0
+                ? "Choose from ours, theirs or both for each change"
+                : $"{Graph.UndecidedConflicts} {(Graph.UndecidedConflicts == 1 ? "change" : "changes")} to choose")</span>
+            <FluentButton Appearance="ButtonAppearance.Primary" Size="ButtonSize.Small"
+                          Disabled="@(Graph.UndecidedConflicts > 0)" OnClick="Graph.StageConflictResolutionAsync">Stage resolved file</FluentButton>
+        }
         @* A conflicted file's two sides are always side by side, so there's no layout to choose. *@
         @if (Graph.DiffTarget?.Source != GitDiffSource.ConflictSides)
         {
@@ -56,7 +67,7 @@
         else if (Graph.DiffTarget?.Source == GitDiffSource.ConflictSides && Graph.ActiveTheirsDiff is { } theirsDiff
                  && !diff.IsBinary && !theirsDiff.IsBinary && (diff.Hunks.Count > 0 || theirsDiff.Hunks.Count > 0))
         {
-            var conflictRows = ConflictSideAligner.Align(diff, theirsDiff);
+            var conflictRows = Graph.ConflictRows;
             @* Each side's changes since the common ancestor, ours on the left and theirs on the right. A row is a line
                of the common ancestor, so changes to the same part of the file are level. Each row is one line high. *@
             <div class="git-diff-sides" style="@TabStyle">
@@ -71,11 +82,24 @@
                                     var line = left ? row.Left : row.Right;
                                     @if (row.IsGap)
                                     {
-                                        <tr class="git-diff-hunk"><td colspan="2">@GapText(row)</td></tr>
+                                        <tr class="git-diff-hunk"><td colspan="3">@GapText(row)</td></tr>
                                     }
                                     else
                                     {
                                         <tr class="git-diff-line git-diff-side-@Side(line)">
+                                            @* A plain checkbox on the first row of a region: a Fluent one would make the row taller than
+                                               the other pane's, which the alignment relies on being the same. *@
+                                            <td class="git-diff-pick @PickClass(row)">
+                                                @if (row.Region is { } region && IsFirstOfRegion(row))
+                                                {
+                                                    var flag = left ? ConflictChoice.Ours : ConflictChoice.Theirs;
+                                                    var current = Graph.ConflictChoiceOf(region);
+                                                    <input type="checkbox" checked="@(current?.HasFlag(flag) == true)"
+                                                           aria-label="@(left ? "Use ours" : "Use theirs") for this change"
+                                                           title="@(left ? "Use ours" : "Use theirs") for this change"
+                                                           @onchange="e => Pick(region, flag, (bool)e.Value!)" />
+                                                }
+                                            </td>
                                             <td class="git-diff-number">@(line?.Kind == DiffLineKind.Added ? line.NewNumber : row.BaseNumber)</td>
                                             <td class="git-diff-text">@line?.Text&nbsp;</td>
                                         </tr>
@@ -155,6 +179,44 @@
             }
         }
     </div>
+
+    @if (Graph.DiffTarget?.Source == GitDiffSource.ConflictSides && Graph.ActiveTheirsDiff is not null)
+    {
+        @* Resizes the resulting file: drag it up to make the panel taller, or focus it and use Up and Down. *@
+        <Splitter AriaLabel="Resize the resulting file" @ref="_resultSplitter" />
+
+        @* What the file will be when it's staged, as a diff from the common ancestor with the unchanged lines left out.
+           Parts still to be chosen show conflict markers as added lines. *@
+        <section class="git-diff-result" aria-label="Resulting file" @ref="_resultPanel">
+            <div class="git-diff-side-title">Result, compared with the common ancestor</div>
+            <div class="git-diff-result-lines" style="@TabStyle">
+                @{ var result = Graph.ConflictResultDiff; }
+                @if (result.Hunks.Count == 0)
+                {
+                    <p class="placeholder">The result is the same as the common ancestor.</p>
+                }
+                else
+                {
+                    <table class="git-diff-table">
+                        <tbody>
+                            @foreach (var hunk in result.Hunks)
+                            {
+                                <tr class="git-diff-hunk"><td colspan="3">@hunk.Header</td></tr>
+                                @foreach (var line in hunk.Lines)
+                                {
+                                    <tr class="git-diff-line git-diff-@line.Kind.ToString().ToLowerInvariant()">
+                                        <td class="git-diff-number">@line.OldNumber</td>
+                                        <td class="git-diff-number">@line.NewNumber</td>
+                                        <td class="git-diff-text"><span class="git-diff-mark">@Mark(line.Kind)</span>@line.Text</td>
+                                    </tr>
+                                }
+                            }
+                        </tbody>
+                    </table>
+                }
+            </div>
+        </section>
+    }
 </section>
 
 @code {
@@ -222,32 +284,67 @@
     }
 
     private ElementReference _body;
+    private ElementReference _root;
+    private ElementReference _resultPanel;
+    private Splitter? _resultSplitter;
     private IJSObjectReference? _module;
+    private IJSObjectReference? _resultScript;
+    private DotNetObjectReference<GitFileDiffView>? _self;
 
     protected override async Task OnAfterRenderAsync(bool firstRender)
     {
-        if (!firstRender)
-        {
-            return;
-        }
-
         try
         {
-            _module = await JS.InvokeAsync<IJSObjectReference>(
-                "import", "./_content/Deosrc.Tammi.UI/Workspaces/GitFileDiffView.razor.js");
-            await _module.InvokeVoidAsync("attach", _body);
+            if (firstRender)
+            {
+                _module = await JS.InvokeAsync<IJSObjectReference>(
+                    "import", "./_content/Deosrc.Tammi.UI/Workspaces/GitFileDiffView.razor.js");
+                await _module.InvokeVoidAsync("attach", _body);
+            }
+
+            // The resulting file's splitter is only on the page for a conflicted file, so it's attached when it comes
+            // and let go of when it goes.
+            if (_module is not null)
+            {
+                if (_resultSplitter is not null && _resultScript is null)
+                {
+                    _resultScript = await _module.InvokeAsync<IJSObjectReference>("attachResultSplitter",
+                        _root,
+                        _resultPanel,
+                        _resultSplitter.Element,
+                        LayoutStore.Current.GitConflictResultHeight,
+                        _self ??= DotNetObjectReference.Create(this));
+                }
+                else if (_resultSplitter is null && _resultScript is not null)
+                {
+                    await _resultScript.InvokeVoidAsync("dispose");
+                    await _resultScript.DisposeAsync();
+                    _resultScript = null;
+                }
+            }
         }
-        catch (JSDisconnectedException)
+        catch (Exception ex) when (ex is JSDisconnectedException or JSException)
         {
-            // The web view has gone.
+            // The web view has gone, or the diff left the page while its script was loading.
         }
     }
+
+    // The user resized the resulting file: keep the height they chose (null for the default) for next time.
+    [JSInvokable]
+    public Task OnResultHeightChanged(int? height) =>
+        LayoutStore.UpdateAsync(state => state with { GitConflictResultHeight = height });
 
     public async ValueTask DisposeAsync()
     {
         Settings.Changed -= OnSettingsChanged;
         try
         {
+            if (_resultScript is not null)
+            {
+                await _resultScript.InvokeVoidAsync("dispose");
+                await _resultScript.DisposeAsync();
+            }
+
             if (_module is not null)
             {
                 await _module.DisposeAsync();
@@ -275,6 +372,19 @@
     // A submodule's diff is the old and new commit, which the layout doesn't apply to.
     private static bool IsSubmodule(FileDiff diff) =>
         diff.Hunks.Count == 1 && diff.Hunks[0].Header.StartsWith("@@ Submodule ", StringComparison.Ordinal);
+
+    private bool IsFirstOfRegion(ConflictRow row) =>
+        Graph.ConflictRows.FirstOrDefault(other => other.Region == row.Region) == row;
+
+    // Marks a region that still needs a choice.
+    private string PickClass(ConflictRow row) =>
+        row.Region is { } region && Graph.ConflictChoiceOf(region) is null ? "git-diff-pick-undecided" : "";
+
+    private void Pick(int region, ConflictChoice flag, bool on)
+    {
+        ConflictChoice current = Graph.ConflictChoiceOf(region) ?? ConflictChoice.None;
+        Graph.SetConflictChoice(region, on ? current | flag : current & ~flag);
+    }
 
     private static string GapText(ConflictRow row) =>
         $"{row.SkippedLines} unchanged {(row.SkippedLines == 1 ? "line" : "lines")}";

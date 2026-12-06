@@ -214,6 +214,19 @@ public sealed class GitWorkingTreeTests : IDisposable
         Assert.Contains(diff.Hunks.SelectMany(hunk => hunk.Lines), line => line.Kind == DiffLineKind.Added && line.Text.Trim() == "a");
     }
 
+    [Fact]
+    public async Task ResolveConflictAsync_WithLines_WritesAndStagesThem()
+    {
+        string clone = await ConflictedMergeAsync();
+        var token = TestContext.Current.CancellationToken;
+
+        Assert.Empty(await _tree.ReadConflictBaseLinesAsync(clone, "same.txt", token));
+        await _tree.ResolveConflictAsync(clone, "same.txt", ["b", "a"], token);
+
+        Assert.Equal("b\na\n", File.ReadAllText(Path.Combine(clone, "same.txt")));
+        Assert.DoesNotContain(_reader.ReadStatus(clone).Changes, change => change.IsConflicted);
+    }
+
     private async Task<string> ConflictedMergeAsync()
     {
         string clone = await CloneAsync();

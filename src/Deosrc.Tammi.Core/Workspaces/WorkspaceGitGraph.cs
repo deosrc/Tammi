@@ -268,6 +268,87 @@ public sealed class WorkspaceGitGraph : IMainAreaTab, IDisposable
     /// </summary>
     public FileDiff? ActiveTheirsDiff { get; private set; }
 
+    private readonly Dictionary<int, ConflictChoice> _conflictChoices = [];
+
+    /// <summary>
+    /// For a <see cref="GitDiffSource.ConflictSides"/> diff, the two sides lined up by their place in the file.
+    /// </summary>
+    public IReadOnlyList<ConflictRow> ConflictRows { get; private set; } = [];
+
+    /// <summary>
+    /// For a <see cref="GitDiffSource.ConflictSides"/> diff, the parts of the file that can be taken from either side.
+    /// </summary>
+    public IReadOnlyList<ConflictRegion> ConflictRegions { get; private set; } = [];
+
+    private IReadOnlyList<string> _conflictBaseLines = [];
+
+    /// <summary>
+    /// For a <see cref="GitDiffSource.ConflictSides"/> diff, what the resolved file will be with the choices so far, as
+    /// a diff from the common ancestor. A part that's still to be chosen is written with conflict markers.
+    /// </summary>
+    public FileDiff ConflictResultDiff
+    {
+        get
+        {
+            var decided = new Dictionary<int, ConflictChoice>();
+            foreach (ConflictRegion region in ConflictRegions)
+            {
+                if (ConflictChoiceOf(region.Index) is { } choice)
+                {
+                    decided[region.Index] = choice;
+                }
+            }
+
+            return ConflictResolver.ResultDiff(
+                DiffTarget?.Path ?? "", _conflictBaseLines, ConflictRows, decided, _settings.Current.Git.DiffContextLines);
+        }
+    }
+
+    /// <summary>
+    /// What's chosen for a conflict region: the user's choice, else the one that needs no decision. <see langword="null"/>
+    /// if the sides changed it differently and none has been made.
+    /// </summary>
+    public ConflictChoice? ConflictChoiceOf(int region) =>
+        _conflictChoices.TryGetValue(region, out ConflictChoice choice)
+            ? choice
+            : ConflictRegions.FirstOrDefault(r => r.Index == region)?.DefaultChoice;
+
+    /// <summary>
+    /// How many regions the sides changed differently and that haven't been chosen yet.
+    /// </summary>
+    public int UndecidedConflicts => ConflictRegions.Count(region => ConflictChoiceOf(region.Index) is null);
+
+    /// <summary>
+    /// Chooses which sides' versions of a region go in the resolved file.
+    /// </summary>
+    public void SetConflictChoice(int region, ConflictChoice choice)
+    {
+        _conflictChoices[region] = choice;
+        Changed?.Invoke();
+    }
+
+    /// <summary>
+    /// Builds the resolved file from the choices, writes it and stages it, then goes back to the graph. A failure is
+    /// left in <see cref="WorkingChangesProblem"/>. Does nothing while <see cref="UndecidedConflicts"/> isn't 0.
+    /// </summary>
+    public async Task StageConflictResolutionAsync()
+    {
+        if (DiffTarget is not { Source: GitDiffSource.ConflictSides, Path: { } file } || UndecidedConflicts > 0)
+        {
+            return;
+        }
+
+        var choices = ConflictRegions.ToDictionary(region => region.Index, region => ConflictChoiceOf(region.Index)!.Value);
+        IReadOnlyList<ConflictRow> rows = ConflictRows;
+        await ChangeIndexAsync(async token =>
+        {
+            IReadOnlyList<string> baseLines = await _workingTree.ReadConflictBaseLinesAsync(Path, file, token).ConfigureAwait(false);
+            await _workingTree.ResolveConflictAsync(Path, file, ConflictResolver.Resolve(baseLines, rows, choices), token)
+                .ConfigureAwait(false);
+        }).ConfigureAwait(false);
+        await RunAsync(CloseDiff).ConfigureAwait(false);
+    }
+
     /// <summary>
     /// The file path and source of the diff shown, or <see langword="null"/> if the graph is shown.
     /// </summary>
@@ -1036,6 +1117,12 @@ public sealed class WorkspaceGitGraph : IMainAreaTab, IDisposable
     /// <param name="sha">For <see cref="GitDiffSource.Commit"/>, the commit.</param>
     public Task OpenDiffAsync(GitDiffSource source, string file, string? oldPath = null, string? sha = null) => RunAsync(() =>
     {
+        if (DiffTarget != (file, source))
+        {
+            // Choices are for one file, and kept while it's shown again.
+            _conflictChoices.Clear();
+        }
+
         DiffTarget = (file, source);
         _diffRequest = (source, file, oldPath, sha);
         ActiveDiff = null;
@@ -1071,6 +1158,9 @@ public sealed class WorkspaceGitGraph : IMainAreaTab, IDisposable
             {
                 ActiveDiff = _diffs.ReadAsync(Path, GitDiffSource.ConflictOurs, request.File, options).GetAwaiter().GetResult();
                 ActiveTheirsDiff = _diffs.ReadAsync(Path, GitDiffSource.ConflictTheirs, request.File, options).GetAwaiter().GetResult();
+                ConflictRows = ConflictSideAligner.Align(ActiveDiff, ActiveTheirsDiff);
+                ConflictRegions = ConflictResolver.Regions(ConflictRows);
+                _conflictBaseLines = _workingTree.ReadConflictBaseLinesAsync(Path, request.File).GetAwaiter().GetResult();
             }
             else
             {
@@ -1102,6 +1192,9 @@ public sealed class WorkspaceGitGraph : IMainAreaTab, IDisposable
         DiffTarget = null;
         ActiveDiff = null;
         ActiveTheirsDiff = null;
+        ConflictRows = [];
+        ConflictRegions = [];
+        _conflictBaseLines = [];
         DiffProblem = null;
     }
 

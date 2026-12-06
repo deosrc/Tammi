@@ -165,6 +165,40 @@ public sealed class GitWorkingTree(IGitCli git) : IGitWorkingTree
         await git.RunAsync(path, ["rm", "--quiet", "--", file], cancellationToken: cancellationToken).ConfigureAwait(false);
     }
 
+    /// <inheritdoc />
+    public async Task<IReadOnlyList<string>> ReadConflictBaseLinesAsync(string path, string file, CancellationToken cancellationToken = default)
+    {
+        GitCommandResult result = await git.RunAsync(
+            path,
+            ["show", $":1:{file}"],
+            new GitCommandOptions { ThrowOnError = false },
+            cancellationToken).ConfigureAwait(false);
+        return result.Succeeded ? SplitLines(result.StandardOutput) : [];
+    }
+
+    /// <inheritdoc />
+    public async Task ResolveConflictAsync(string path, string file, IReadOnlyList<string> lines, CancellationToken cancellationToken = default)
+    {
+        string fullPath = Path.Combine(path, file);
+        string current = File.Exists(fullPath) ? await File.ReadAllTextAsync(fullPath, cancellationToken).ConfigureAwait(false) : "";
+        string eol = current.Contains("\r\n", StringComparison.Ordinal) ? "\r\n" : "\n";
+        bool finalNewline = current.Length == 0 || current.EndsWith('\n');
+        string text = string.Join(eol, lines) + (finalNewline && lines.Count > 0 ? eol : "");
+        await File.WriteAllTextAsync(fullPath, text, cancellationToken).ConfigureAwait(false);
+        await git.RunAsync(path, ["add", "--", file], cancellationToken: cancellationToken).ConfigureAwait(false);
+    }
+
+    private static List<string> SplitLines(string text)
+    {
+        List<string> lines = [.. text.Split('\n').Select(line => line.TrimEnd('\r'))];
+        if (lines.Count > 0 && lines[^1].Length == 0)
+        {
+            lines.RemoveAt(lines.Count - 1);
+        }
+
+        return lines;
+    }
+
     /// <summary>
     /// The git directory differs for a worktree or submodule, where the repository's .git is a file pointing elsewhere.
     /// </summary>

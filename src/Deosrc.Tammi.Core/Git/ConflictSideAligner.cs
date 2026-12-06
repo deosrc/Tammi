@@ -33,7 +33,7 @@ public static partial class ConflictSideAligner
         {
             if (last is { } previous && number - previous > 1)
             {
-                rows.Add(new ConflictRow(null, null, null, number - previous - 1));
+                rows.Add(new ConflictRow(null, null, null, number - previous - 1, previous + 1));
             }
 
             left.Added.TryGetValue(number, out List<DiffLine>? leftAdded);
@@ -43,7 +43,8 @@ public static partial class ConflictSideAligner
                 rows.Add(new ConflictRow(
                     null,
                     leftAdded is not null && i < leftAdded.Count ? leftAdded[i] : null,
-                    rightAdded is not null && i < rightAdded.Count ? rightAdded[i] : null));
+                    rightAdded is not null && i < rightAdded.Count ? rightAdded[i] : null,
+                    Position: number));
             }
 
             bool leftHas = left.Lines.TryGetValue(number, out DiffLine? leftLine);
@@ -52,10 +53,41 @@ public static partial class ConflictSideAligner
             {
                 // A side that doesn't show this line kept it, so it has the same text as the other side's version.
                 DiffLine shown = (leftLine ?? rightLine)!;
-                rows.Add(new ConflictRow(number, leftLine ?? shown with { Kind = DiffLineKind.Context }, rightLine ?? shown with { Kind = DiffLineKind.Context }));
+                rows.Add(new ConflictRow(
+                    number,
+                    leftLine ?? shown with { Kind = DiffLineKind.Context },
+                    rightLine ?? shown with { Kind = DiffLineKind.Context },
+                    Position: number));
             }
 
             last = number;
+        }
+
+        return NumberRegions(rows);
+    }
+
+    /// <summary>
+    /// A region is a run of rows where either side added or removed a line. Unchanged rows and gaps end it.
+    /// </summary>
+    private static List<ConflictRow> NumberRegions(List<ConflictRow> rows)
+    {
+        int region = -1;
+        bool inRegion = false;
+        for (int i = 0; i < rows.Count; i++)
+        {
+            bool changed = !rows[i].IsGap
+                && (rows[i].Left?.Kind is DiffLineKind.Added or DiffLineKind.Removed
+                    || rows[i].Right?.Kind is DiffLineKind.Added or DiffLineKind.Removed);
+            if (changed && !inRegion)
+            {
+                region++;
+            }
+
+            inRegion = changed;
+            if (changed)
+            {
+                rows[i] = rows[i] with { Region = region };
+            }
         }
 
         return rows;
