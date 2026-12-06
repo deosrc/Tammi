@@ -903,12 +903,16 @@ fluent-link {
   text-transform: uppercase;
 }
 
-/* The buttons at the end of a section's header sit over it, so they aren't inside the header, which is a button. */
+/* The buttons at the end of a section's header sit over it, so they aren't inside the header, which is a button. They
+   fill the header's height (Fluent's accordion header is always 44px tall, expanded or collapsed) and sit in its
+   middle. */
 .side-panel-section-actions {
   position: absolute;
-  top: 4px;
+  top: 0;
   right: var(--space-2);
   display: flex;
+  height: 44px;
+  align-items: center;
   gap: var(--space-1);
 }
 

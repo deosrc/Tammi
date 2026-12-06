@@ -15,7 +15,8 @@ with a view of their git state, AI agents working on the tasks, and shortcuts in
 
 - **Tammi never requires changes to repositories.** It works without adding files, config or commits
   to any repository. Its own files live in the workspace's `.tammi/` folder and in app data. A repository can
-  choose to define its own tools (see [Repository tools](#tools)), but needn't.
+  choose to define its own tools (see [Repository tools](#tools)), but needn't. Tammi changes a repository's
+  [local hooks](#git) only when the user edits them.
 - **Tammi only reads from integrations**, except that it adds SSH keys to an account when the user asks and the
   token allows it.
 
@@ -783,6 +784,28 @@ credentials (a git that would need a terminal prompt fails instead).
   overwritten, a rejected push, no remote or upstream), with git's own output under it.
 - When it finishes the graph is read again, and the side panel's status follows from the repository's watched files.
 
+**Local hooks** are the scripts git runs at points in its work (see `git help hooks`), e.g. `post-checkout` after a
+checkout, a clone and when a worktree is added, so it can set up a new Workspace Worktree (copying a file that isn't
+committed, installing dependencies). They live in the repository's hooks folder, which isn't committed and is shared by
+all the repository's worktrees, so a hook added to a Local Repository runs in every workspace's worktree of it.
+- A Local Repository's tab (from the Repositories Tab) has a **Hooks** section at the end of its side panel, collapsed when the tab opens. It lists the hooks
+  git would run, in alphabetical order, each with when git runs it, or a warning that git skips it because it isn't
+  executable. `.sample` files and other files that aren't hooks are left out. Its + button offers the hooks it doesn't
+  have yet, each with when git runs it.
+- Git finds the hooks folder (`git rev-parse --git-path hooks`), so `core.hooksPath` is followed when it's set, and the
+  section and editor say so, as that folder may be shared with other repositories or committed.
+- Clicking a hook opens it in a **hook editor**, a secondary tab of the repository's tab named `Hook: <name>`, with the
+  script in the Monaco Editor, highlighted as a shell script, in the app's light or dark theme. A hook that's new starts as a shell script with a note on when git runs it, and a
+  new `post-checkout` hook with a place to set up a new worktree (git passes it a previous HEAD of zeros). It isn't
+  written until the user creates it. Changes that aren't saved stay while the tab is open, and are dropped when it
+  closes.
+- **Save** (**Create** for a new hook) writes the script with line feeds, which Git for Windows' shell needs too, and
+  makes it executable. Ctrl+S in the editor does the same. **Revert** reads it again. **Delete** asks for confirmation, deletes the file and closes the tab.
+  A hook that isn't executable offers **Make executable**. On Windows git runs every hook, so this doesn't arise.
+- Tammi runs git through its CLI, so hooks run when it creates a workspace: a `post-checkout` hook that fails makes
+  `git worktree add` fail, and creating the workspace with it.
+- Only hooks git runs can be created, so nothing outside the hooks folder can be written.
+
 **Submodules are supported** by all of these. Submodules appear in status, and the operations can be
 applied inside them. Creating and switching branches, stashing, merging, rebasing and history rewrites
 are left to other tools for now.
@@ -1065,8 +1088,8 @@ are left to other tools for now.
   - **A repository's tab reopens its Git Graphs after a restart.** A Local Repository's tab (opened from the Repositories
     page) keeps the Git Graphs of its submodules and other worktrees, and which of them was shown. They reopen in their
     old order the next time Tammi starts, and the one that was shown is shown again. One whose folder is gone isn't
-    reopened. Terminals and agents in a repository's tab aren't kept: terminals as for workspaces, and agents as they
-    have no stored session there.
+    reopened. Terminals, agents and hook editors in a repository's tab aren't kept: terminals as for workspaces, agents
+    as they have no stored session there, and hook editors as they're quick to open again.
   - **The order of the main tabs is kept.** Workspace and repository tabs reopen in the order they were in, mixed
     together as they were. Every tab control keeps its tabs the same way, in `open-workspace-tabs.json` (app data) and
     each workspace's `.tammi/open-tabs.json`: `tabs`, in tab order, and `active`, the one that was shown, each tab being
@@ -1249,6 +1272,8 @@ are left to other tools for now.
     stay with Tammi either way.
   - xterm.js is vendored in the UI library (`wwwroot/lib/xterm`), so the app needs no network access or npm build.
     It's a 6.1 beta, as the keyboard protocols aren't in a stable release yet.
+- The code editor (for git hooks) is the Monaco Editor, vendored the same way (`wwwroot/lib/monaco`). It's Monaco's
+  AMD build, which needs no bundler, with only the files a shell script needs.
 
 ## Open Questions
 
