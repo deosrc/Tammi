@@ -5,7 +5,9 @@ namespace Deosrc.Tammi.Core.Tools;
 /// <summary>
 /// A tool that the Workspace View offers to open the Workspace Folder, a repository or a file in. The predefined tools
 /// (see <see cref="PredefinedTools"/>) are built-in definitions. Custom tools are kept in the settings file and edited
-/// on the Settings screen.
+/// on the Settings screen. Repository tools are defined by a repository's own file (see <see cref="RepositoryTool"/>),
+/// and made into a definition for each Workspace Worktree they're offered for (see
+/// <see cref="WorkspaceTools.GetRepositoryToolEntries"/>).
 /// </summary>
 /// <remarks>
 /// A tool is only offered when its executable is found, except the Terminal tool, which has none. Two definitions are equal when their values are, including
@@ -75,11 +77,26 @@ public sealed partial record ToolDefinition
 
     /// <summary>
     /// Whether the tool opens one of Tammi's own terminals in the Workspace View, rather than starting its executable.
-    /// Only the predefined Terminal tool does (see <see cref="PredefinedTools.Terminal"/>): it has no executable, and
-    /// it's always enabled.
+    /// The predefined Terminal tool does (see <see cref="PredefinedTools.Terminal"/>): it has no executable, and it's
+    /// always enabled. So do repository tools that run their command in a terminal tab (see
+    /// <see cref="RepositoryToolLaunch.Terminal"/>).
     /// </summary>
     [JsonIgnore]
     public bool OpensTerminal { get; init; }
+
+    /// <summary>
+    /// For a repository tool, the folder name of the Workspace Worktree whose <c>.tammi/tools.jsonc</c> defines it (see
+    /// <see cref="RepositoryToolsFile"/>), so two repositories' tools with the same settings are told apart; otherwise
+    /// <c>null</c>.
+    /// </summary>
+    [JsonIgnore]
+    public string? RepositoryFolderName { get; init; }
+
+    /// <summary>
+    /// Whether the tool is defined by a repository (see <see cref="RepositoryFolderName"/>).
+    /// </summary>
+    [JsonIgnore]
+    public bool IsRepositoryTool => RepositoryFolderName is not null;
 
     /// <summary>
     /// The name, without the placeholders and what joins them to it (e.g. <c>Visual Studio - {FileName}</c> is
@@ -153,11 +170,12 @@ public sealed partial record ToolDefinition
         && Equals(Icon, other.Icon)
         && Enabled == other.Enabled
         && OpensTerminal == other.OpensTerminal
+        && RepositoryFolderName == other.RepositoryFolderName
         && SequenceEqual(FilePatterns, other.FilePatterns)
         && SequenceEqual(Arguments, other.Arguments);
 
     /// <inheritdoc />
-    public override int GetHashCode() => HashCode.Combine(Id, Kind, Name, Executable, Scope, Enabled, Arguments?.Count);
+    public override int GetHashCode() => HashCode.Combine(Id, Kind, Name, Executable, Scope, Enabled, Arguments?.Count, RepositoryFolderName);
 
     private static bool SequenceEqual(IReadOnlyList<string>? first, IReadOnlyList<string>? second) =>
         first is null || second is null ? first == second : first.SequenceEqual(second);

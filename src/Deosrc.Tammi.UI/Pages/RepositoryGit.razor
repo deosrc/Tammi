@@ -5,9 +5,11 @@
 @using Deosrc.Tammi.Core.Agents
 @using Deosrc.Tammi.Core.Settings
 @using Deosrc.Tammi.Core.Terminals
+@using Deosrc.Tammi.Core.Tools
 @inject WorkspaceGitGraphs GitGraphs
 @inject WorkspaceTerminals Terminals
 @inject WorkspaceAgents Agents
+@inject RepositoryToolTabs ToolFormTabs
 @inject GitHookTabs HookTabs
 @inject ISettingsStore SettingsStore
 @inject WorkspaceViewState ViewState
@@ -20,7 +22,8 @@
    or the + menu. *@
 <div class="repository-git">
     <RepositoryToolsPanel RepositoryPath="@_path" Shown="_shown" OnShowAgent="ShowTab" OnStartAgent="StartAgentAsync" OnOpenGit="OpenGit"
-                          OnShowHook="ShowTab" OnOpenTerminal="StartTerminal" />
+                          OnShowHook="ShowTab" OnOpenTerminal="StartTerminal" OnRunCommand="StartCommandTerminal"
+                          OnAddRepositoryTool="OpenNewRepositoryTool" OnEditRepositoryTool="EditRepositoryTool" />
     <div class="workspace-main">
         @* The repository's own git graph is always the first tab, and the last opens the New menu. The tabs between
            them can be moved. *@
@@ -42,6 +45,11 @@
         else if (_shown is WorkspaceGitGraph shownGraph)
         {
             <GitGraphView @key="shownGraph" Graph="shownGraph" />
+        }
+        else if (_shown is RepositoryToolTab newTool)
+        {
+            <RepositoryToolView @key="newTool" Workspace="StandaloneRepository.WorkspaceOf(_path)" Tab="newTool"
+                                   OnSaved="_ => CloseTabAsync(newTool)" OnCancel="() => CloseTabAsync(newTool)" />
         }
         else if (_shown is GitHookTab shownHook)
         {
@@ -75,6 +83,7 @@
         GitGraphs.Changed += OnTabsChanged;
         Terminals.Changed += OnTabsChanged;
         Agents.Changed += OnTabsChanged;
+        ToolFormTabs.Changed += OnTabsChanged;
         HookTabs.Changed += OnTabsChanged;
     }
 
@@ -122,6 +131,7 @@
         GitGraphs.Changed -= OnTabsChanged;
         Terminals.Changed -= OnTabsChanged;
         Agents.Changed -= OnTabsChanged;
+        ToolFormTabs.Changed -= OnTabsChanged;
         HookTabs.Changed -= OnTabsChanged;
     }
 
@@ -142,7 +152,7 @@
             .. GitGraphs.For(_id).Where(graph => graph.IsPrimary),
             .. TabArrangement.Arrange(_id, Terminals.For(_id).Concat<IMainAreaTab>(Agents.For(_id))
                 .Concat(GitGraphs.For(_id).Where(graph => !graph.IsPrimary))
-                .Concat(HookTabs.For(_id))),
+                .Concat(ToolFormTabs.For(_id)).Concat(HookTabs.For(_id))),
         ];
 
         // The tab the address names, or the repository's graph if it names none. Null if the tab isn't open.
@@ -191,6 +201,7 @@
                 builder.CloseComponent();
             },
             WorkspaceGitGraph => IconOf(new Icons.Regular.Size16.BranchFork()),
+            RepositoryToolTab => IconOf(new Icons.Regular.Size16.Wrench()),
             GitHookTab => IconOf(new Icons.Regular.Size16.DocumentLightning()),
             _ => null,
         },
@@ -235,6 +246,21 @@
         }
     }
 
+    // Runs a repository tool's command in a terminal of its own, named after the tool.
+    private void StartCommandTerminal(ToolEntry entry)
+    {
+        _startError = null;
+        try
+        {
+            var workspace = StandaloneRepository.WorkspaceOf(_path);
+            ShowTab(Terminals.StartCommand(workspace, entry.Path, entry.Tool.Name, entry.Command!));
+        }
+        catch (Exception ex) when (ex is IOException or System.Runtime.InteropServices.ExternalException)
+        {
+            _startError = $"Couldn't start {entry.Label}. {ex.Message}";
+        }
+    }
+
     private async Task StartAgentAsync(AgentDefinition definition)
     {
         _startError = null;
@@ -271,12 +297,27 @@
             WorkspaceAgent agent => Agents.CloseAsync(agent),
             WorkspaceTerminal terminal => Terminals.CloseAsync(terminal),
             WorkspaceGitGraph graph => CloseGraph(graph),
+            RepositoryToolTab newTool => CloseNewTool(newTool),
             GitHookTab hook => CloseHook(hook),
             _ => Task.CompletedTask,
         };
         UpdateTabs();
         await closing;
     }
+
+    private Task CloseNewTool(RepositoryToolTab tab)
+    {
+        ToolFormTabs.Close(tab);
+        return Task.CompletedTask;
+    }
+
+    // Opens the New Repository Tool tab, or shows it if it's already open. The repository's tools panel lists the tool
+    // once it's added, as it watches the file.
+    private void OpenNewRepositoryTool() => ShowTab(ToolFormTabs.OpenNew(_id));
+
+    // Opens a tab to edit one of the repository's tools, or shows it if it's already open.
+    private void EditRepositoryTool(RepositoryTool tool) =>
+        ShowTab(ToolFormTabs.OpenEdit(_id, StandaloneRepository.WorkspaceOf(_path).Repositories[0].FolderName, tool));
 
     private Task CloseHook(GitHookTab hook)
     {
