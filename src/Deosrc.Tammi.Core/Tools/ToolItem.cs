@@ -17,6 +17,16 @@ public sealed record ToolItem(
     IReadOnlyList<ToolEntry> RepositoryEntries)
 {
     /// <summary>
+    /// The part of the Tools section the item is in, which is also its place in the list.
+    /// </summary>
+    public ToolGroup Group => Tool switch
+    {
+        { IsRepositoryTool: true } => ToolGroup.Repository,
+        { Id: "terminal" or "file-manager" } => ToolGroup.Main,
+        _ => ToolGroup.Tammi,
+    };
+
+    /// <summary>
     /// Every entry, in the order they're offered: the Workspace Folder's first, then the repositories'.
     /// </summary>
     public IReadOnlyList<ToolEntry> Entries =>

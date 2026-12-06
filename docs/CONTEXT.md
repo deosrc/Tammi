@@ -848,8 +848,8 @@ are left to other tools for now.
   predefined folder tools open it, and new custom folder tools start with it as their argument.
 - **Scope** sets what a folder tool is offered for: the Workspace Folder, the repositories, or both (the default).
   File tools have no scope: they open the files they find, wherever they find them, so they're offered for both.
-- The side panel's **Tools section** lists each tool once, whatever its kind: the Terminal first, then the file manager, then the other tools (predefined, custom and
-  repository tools) alphabetically by the name shown. Each
+- The side panel's **Tools section** lists each tool once, whatever its kind, in this order: the Terminal, then the file manager; Tammi's other tools (predefined and
+  custom) alphabetically by the name shown; then the repositories' own tools, alphabetically. Each
   tool has **places** it can be launched, which its menu lists (right-click it, or use its ⋮ button), even where
   several start the same command: for a folder tool, **Workspace** and then **Repository: `<name>`** for each
   repository; for a file tool, each file it found, with its repository. Clicking a tool launches it directly when it

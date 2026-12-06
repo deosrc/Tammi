@@ -185,9 +185,9 @@ public sealed class WorkspaceTools
     /// What a folder tool's launch opens in a workspace with one repository (see <see cref="ToolItem.DefaultEntry"/>).
     /// </param>
     /// <returns>
-    /// An item for each tool that has an entry: the Terminal, then the file manager, then the others alphabetically by
-    /// their names (ties keep the order of <paramref name="tools"/>, then of the first entries of those not in it, e.g.
-    /// repository tools).
+    /// An item for each tool that has an entry, in its <see cref="ToolItem.Group"/>: the Terminal, then the file manager,
+    /// then Tammi's other tools alphabetically by their names, then the repositories' tools alphabetically (ties keep
+    /// the order of <paramref name="tools"/>, then of the first entries).
     /// </returns>
     public static IReadOnlyList<ToolItem> GroupByTool(
         IReadOnlyList<ToolDefinition> tools,
@@ -239,11 +239,13 @@ public sealed class WorkspaceTools
             GroupOf(entry).Repositories.Add(entry);
         }
 
-        // The Terminal comes first, then the file manager, then every other tool alphabetically by the name shown.
+        // The Terminal comes first, then the file manager, then Tammi's other tools alphabetically by the name shown,
+        // then the repositories' tools alphabetically.
         return groups
             .OrderBy(group => group.Key)
             .Select(group => CreateItem(group.Value.Workspace, group.Value.Repositories, singleRepositoryTarget))
-            .OrderBy(item => item.Tool.Id switch { "terminal" => 0, "file-manager" => 1, _ => 2 })
+            .OrderBy(item => item.Group)
+            .ThenBy(item => item.Tool.Id switch { "terminal" => 0, "file-manager" => 1, _ => 2 })
             .ThenBy(item => item.Label, StringComparer.CurrentCultureIgnoreCase)
             .ToArray();
     }

@@ -472,6 +472,20 @@ public sealed class WorkspaceToolsTests : IDisposable
     }
 
     [Fact]
+    public void GroupByTool_RepositoryTools_ComeLast_AlphabeticallyInTheirOwnGroup()
+    {
+        var settings = Custom(Editor);
+        var tools = CreateTools();
+        var file = new RepositoryToolsFile([new RepositoryTool("Zap", "z"), new RepositoryTool("Build", "b")], []);
+        IReadOnlyList<ToolEntry> api = [.. tools.GetEntries(Workspace, _api, settings), .. tools.GetRepositoryToolEntries(Workspace, _api, file)];
+
+        var items = WorkspaceTools.GroupByTool(settings.Tools, tools.GetEntries(Workspace, null, settings), [api]);
+
+        Assert.Equal(["Terminal", "Editor", "Build (api)", "Zap (api)"], items.Select(item => item.Label));
+        Assert.Equal([ToolGroup.Main, ToolGroup.Tammi, ToolGroup.Repository, ToolGroup.Repository], items.Select(item => item.Group));
+    }
+
+    [Fact]
     public void GroupByTool_WithoutEntries_IsEmpty()
     {
         Assert.Empty(WorkspaceTools.GroupByTool(new ToolSettings().Tools, [], [[], []]));
