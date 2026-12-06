@@ -178,15 +178,16 @@ public sealed class WorkspaceTools
     /// Groups the entries of the Workspace Folder and its repositories by tool, so each tool is listed once, whatever its
     /// kind, with the places it can be launched.
     /// </summary>
-    /// <param name="tools">The tools, in the order they're offered (see <see cref="ToolSettings.Tools"/>).</param>
+    /// <param name="tools">The tools (see <see cref="ToolSettings.Tools"/>).</param>
     /// <param name="workspaceEntries">The Workspace Folder's entries (see <see cref="GetEntries"/>).</param>
     /// <param name="repositoryEntries">Each repository's entries, in the workspace's repository order.</param>
     /// <param name="singleRepositoryTarget">
     /// What a folder tool's launch opens in a workspace with one repository (see <see cref="ToolItem.DefaultEntry"/>).
     /// </param>
     /// <returns>
-    /// An item for each tool that has an entry, ordered as <paramref name="tools"/>, then those that aren't in it (e.g.
-    /// repository tools), in the order of their first entries.
+    /// An item for each tool that has an entry: the Terminal, then the file manager, then the others alphabetically by
+    /// their names (ties keep the order of <paramref name="tools"/>, then of the first entries of those not in it, e.g.
+    /// repository tools).
     /// </returns>
     public static IReadOnlyList<ToolItem> GroupByTool(
         IReadOnlyList<ToolDefinition> tools,
@@ -238,9 +239,12 @@ public sealed class WorkspaceTools
             GroupOf(entry).Repositories.Add(entry);
         }
 
+        // The Terminal comes first, then the file manager, then every other tool alphabetically by the name shown.
         return groups
             .OrderBy(group => group.Key)
             .Select(group => CreateItem(group.Value.Workspace, group.Value.Repositories, singleRepositoryTarget))
+            .OrderBy(item => item.Tool.Id switch { "terminal" => 0, "file-manager" => 1, _ => 2 })
+            .ThenBy(item => item.Label, StringComparer.CurrentCultureIgnoreCase)
             .ToArray();
     }
 

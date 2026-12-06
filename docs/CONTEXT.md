@@ -715,9 +715,9 @@ Settings are grouped into sections, listed in a vertical tab list down the left 
   - What tools open for a workspace with only one repository: the repository (the default) or the Workspace Folder
     (see [Tools](#tools)).
   - The tools (see [Tools](#tools)). First Terminal, with the terminal shell's settings (below). Then the other
-    predefined tools, each with whether its executable was found (and where), what it opens, its scope (folder tools)
+    predefined tools (the file manager first, then the others alphabetically), each with whether its executable was found (and where), what it opens, its scope (folder tools)
     and its command. Then the custom tools, added as a folder or file tool (which can't be changed afterwards), then
-    edited, reordered and removed like Custom Agents. Each shows its kind, whether its executable was found, the
+    edited and removed like Custom Agents (but not reordered: they're listed alphabetically when the page opens, and stay put as they're edited). Each shows its kind, whether its executable was found, the
     placeholders it can use, warnings for placeholders it can't use or that don't exist, and the command it starts. A
     **Look again** button finds the executables and icons again, e.g. after installing a tool.
   - A custom tool's settings are hidden until its card is expanded (with the arrow in its heading), except for a tool
@@ -848,7 +848,8 @@ are left to other tools for now.
   predefined folder tools open it, and new custom folder tools start with it as their argument.
 - **Scope** sets what a folder tool is offered for: the Workspace Folder, the repositories, or both (the default).
   File tools have no scope: they open the files they find, wherever they find them, so they're offered for both.
-- The side panel's **Tools section** lists each tool once, whatever its kind, in the order tools are offered. Each
+- The side panel's **Tools section** lists each tool once, whatever its kind: the Terminal first, then the file manager, then the other tools (predefined, custom and
+  repository tools) alphabetically by the name shown. Each
   tool has **places** it can be launched, which its menu lists (right-click it, or use its ⋮ button), even where
   several start the same command: for a folder tool, **Workspace** and then **Repository: `<name>`** for each
   repository; for a file tool, each file it found, with its repository. Clicking a tool launches it directly when it
@@ -869,7 +870,7 @@ are left to other tools for now.
   - on Windows, as the icon the shell shows for the executable. A batch file (e.g. VS Code's `bin\code.cmd`) uses the
     icon of the executable with its name in the folder above (`Code.exe`), if there is one.
 - **Predefined tools** come with Tammi, built as ordinary tool definitions. They can be enabled or disabled, but not
-  changed or removed. They're offered first, then the **custom tools**, in the user's order:
+  changed or removed. The Tools section lists them, and the **custom tools**, as above:
   - **Terminal** is special: it opens one of Tammi's own terminals in a new tab of the Workspace View (in the
     `{PreferredFolder}`), rather than starting an app, so it's the same as **+** → Terminal, which stays. It has
     no executable and is always enabled: Settings has no switch for it. It's always first, in Settings and in the

@@ -2322,3 +2322,10 @@ fluent-menu-list {
     opacity: 0;
   }
 }
+
+/* Cards listed one under another. */
+.settings-card-stack {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+}

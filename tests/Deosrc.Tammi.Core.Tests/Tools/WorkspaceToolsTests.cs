@@ -453,10 +453,22 @@ public sealed class WorkspaceToolsTests : IDisposable
 
         var items = Group(settings);
 
-        Assert.Equal(["Terminal", "IDE", "Editor"], items.Select(item => item.Label));
+        Assert.Equal(["Terminal", "Editor", "IDE"], items.Select(item => item.Label));
         Assert.True(items[0].Tool.OpensTerminal);
         Assert.Null(items[0].WorkspaceEntry!.Repository);
         Assert.Equal([_api, _web], items[0].RepositoryEntries.Select(entry => entry.Repository));
+    }
+
+    [Fact]
+    public void GroupByTool_OrdersTerminalThenFileManager_ThenTheOthersAlphabetically()
+    {
+        var zed = Editor with { Name = "Zed" };
+        var alpha = Editor with { Name = "alpha" };
+        var files = Editor with { Id = PredefinedTools.FileManager.Id, Name = "Zzz files" };
+
+        var labels = Group(Custom(zed, alpha, files)).Select(item => item.Label).ToList();
+
+        Assert.Equal(["Terminal", "Zzz files", "alpha", "Zed"], labels);
     }
 
     [Fact]
