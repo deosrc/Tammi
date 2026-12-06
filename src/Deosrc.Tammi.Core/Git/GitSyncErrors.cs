@@ -29,7 +29,7 @@ internal static class GitSyncErrors
         {
             return (
                 GitSyncFailure.Conflict,
-                "The pull stopped because of conflicts. Resolve them in the working changes, then commit (or abort the merge in another tool).");
+                "The pull stopped because of conflicts. Resolve them in the working changes and commit, or abort to put things back as they were.");
         }
 
         if (Contains(text, "would be overwritten by merge", "would be overwritten by checkout", "your local changes to the following files would be overwritten", "please commit your changes or stash them"))

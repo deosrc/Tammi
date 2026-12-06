@@ -68,11 +68,30 @@
                     }
                 </ChildContent>
                 <Actions>
+                    @if (syncProblem.Failure == GitSyncFailure.Conflict && Graph.InProgressOperation != GitInProgressOperation.None)
+                    {
+                        <FluentButton Appearance="ButtonAppearance.Primary" Class="danger-button" Size="ButtonSize.Small"
+                                      OnClick="AbortAsync">Abort @Graph.InProgressOperation.ToString().ToLowerInvariant()</FluentButton>
+                    }
                     @if (syncProblem.Failure == GitSyncFailure.ForcePushRequired)
                     {
                         <FluentButton Appearance="ButtonAppearance.Primary" Class="danger-button" Size="ButtonSize.Small"
                                       OnClick="Graph.ForcePushAsync">Force push</FluentButton>
                     }
+                </Actions>
+            </PanelMessage>
+        }
+
+        @* Stays until the operation is finished or aborted, even after the pull's message is dismissed. *@
+        @if (Graph.InProgressOperation != GitInProgressOperation.None && Graph.SyncProblem?.Failure != GitSyncFailure.Conflict)
+        {
+            <PanelMessage Intent="MessageBarIntent.Warning" Title="@($"A {Graph.InProgressOperation.ToString().ToLowerInvariant()} is in progress")">
+                <ChildContent>
+                    Resolve the conflicted files in the working changes and commit, or abort to put things back as they were.
+                </ChildContent>
+                <Actions>
+                    <FluentButton Appearance="ButtonAppearance.Primary" Class="danger-button" Size="ButtonSize.Small"
+                                  OnClick="AbortAsync">Abort @Graph.InProgressOperation.ToString().ToLowerInvariant()</FluentButton>
                 </Actions>
             </PanelMessage>
         }
@@ -456,6 +475,12 @@
 </div>
 
 @code {
+    private Task AbortAsync()
+    {
+        Graph.DismissSyncProblem();
+        return Graph.AbortInProgressOperationAsync();
+    }
+
     // Wider graphs are cut off, so the commits' text stays in view.
     private const int MaxLanes = 24;
 

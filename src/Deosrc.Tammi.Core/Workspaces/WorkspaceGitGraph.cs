@@ -247,6 +247,12 @@ public sealed class WorkspaceGitGraph : IMainAreaTab, IDisposable
     public string? WorkingChangesProblem { get; private set; }
 
     /// <summary>
+    /// The merge, rebase, cherry-pick or revert that has stopped (usually for conflicts) and is waiting to be finished
+    /// or aborted with <see cref="AbortInProgressOperationAsync"/>, or <see cref="GitInProgressOperation.None"/>.
+    /// </summary>
+    public GitInProgressOperation InProgressOperation { get; private set; }
+
+    /// <summary>
     /// The file diff that's shown in place of the graph, or <see langword="null"/> if the graph is shown.
     /// </summary>
     public FileDiff? ActiveDiff { get; private set; }
@@ -1085,6 +1091,22 @@ public sealed class WorkspaceGitGraph : IMainAreaTab, IDisposable
     private static string[] PathsOf(IEnumerable<FileChange> files) =>
         [.. files.SelectMany(file => file.OldPath is null ? [file.Path] : new[] { file.Path, file.OldPath }).Distinct()];
 
+    /// <summary>
+    /// Abandons the merge, rebase, cherry-pick or revert that's in progress, restoring the branch and working directory
+    /// to how they were before it started. A failure is left in <see cref="WorkingChangesProblem"/>.
+    /// </summary>
+    public async Task AbortInProgressOperationAsync()
+    {
+        await ChangeIndexAsync(token => _workingTree.AbortInProgressOperationAsync(Path, token)).ConfigureAwait(false);
+        await RunAsync(() => Reload(Rows.Count)).ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// Resolves a conflicted file by keeping one side's version of it whole, and stages it.
+    /// </summary>
+    public Task ResolveConflictAsync(FileChange file, GitConflictSide side) =>
+        ChangeIndexAsync(token => _workingTree.ResolveConflictAsync(Path, file.Path, side, token));
+
     private async Task ChangeIndexAsync(Func<CancellationToken, Task> change)
     {
         try
@@ -1113,6 +1135,7 @@ public sealed class WorkspaceGitGraph : IMainAreaTab, IDisposable
                     .OrderBy(change => change.Path, StringComparer.Ordinal),
             ];
             HeadSha = status.HeadSha;
+            InProgressOperation = _workingTree.GetInProgressOperationAsync(Path).GetAwaiter().GetResult();
             IReadOnlyList<GitStashEntry> stashes = AnchorStashes(_stash.ListAsync(Path).GetAwaiter().GetResult());
             if (!stashes.SequenceEqual(Stashes))
             {
