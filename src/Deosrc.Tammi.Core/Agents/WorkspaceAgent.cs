@@ -7,7 +7,8 @@ namespace Deosrc.Tammi.Core.Agents;
 /// An agent in a workspace: an Agent Definition running in the Workspace Folder or one of its repositories.
 /// </summary>
 /// <remarks>
-/// It keeps running whether or not the workspace's tab is open. Stop or close it with <see cref="WorkspaceAgents"/>.
+/// It runs until it's stopped or closed with <see cref="WorkspaceAgents"/>. Closing the workspace's tab closes it too
+/// (see <see cref="Workspaces.WorkspaceTabCloser"/>), but its Agent Session stays recorded, so it can be resumed.
 /// </remarks>
 public sealed class WorkspaceAgent : IWorkspaceProcess
 {

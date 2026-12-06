@@ -2,6 +2,7 @@
 @using Deosrc.Tammi.Core.Agents
 @inject WorkspaceTabs WorkspaceTabs
 @inject WorkspaceAgents Agents
+@inject WorkspaceTabCloser TabCloser
 @inject UsageTabState UsageTabState
 @inject Deosrc.Tammi.UI.Workspaces.EditWorkspaceSessions EditSessions
 @inject NewWorkspaceTabState NewWorkspaceTabState
@@ -18,8 +19,26 @@
 <TabBar Class="app-bar-tabs" AriaLabel="Main" FixedItems="FixedItems" Items="OpenItems" TrailingItems="SettingsItems"
         OnClose="CloseAsync" OnMove="Move" />
 
+@if (_confirming is { } confirming)
+{
+    @* Closing a workspace's tab stops its agents, so a running one is asked about first. *@
+    <div class="close-workspace-confirm" role="alertdialog" aria-label="Close @confirming.Name?">
+        <p>
+            <strong>Close @confirming.Name?</strong>
+            @(_confirmingRunning == 1 ? "An agent is running." : $"{_confirmingRunning} agents are running.")
+            Closing the tab stops its agents. Their sessions are kept, so they can be resumed later.
+        </p>
+        <div class="workspace-details-actions">
+            <FluentButton Class="danger-button" Appearance="ButtonAppearance.Primary" OnClick="ConfirmCloseAsync">Close tab</FluentButton>
+            <FluentButton OnClick="CancelClose">Keep tab</FluentButton>
+        </div>
+    </div>
+}
+
 @code {
     private string _currentPath = AppRoutes.Home;
+    private WorkspaceTab? _confirming;
+    private int _confirmingRunning;
 
     protected override void OnInitialized()
     {
@@ -118,11 +137,11 @@
     // The tabs are in the order of OrderedKeys, so the place among them is the place in the order.
     private void Move(TabBarMove move) => TabOrder.Move(move.Item.Key, move.Index);
 
-    private void CloseAsync(TabBarItem item)
+    private async Task CloseAsync(TabBarItem item)
     {
         if (MainTabOrder.IsWorkspaceKey(item.Key))
         {
-            Close(WorkspaceTabs.Tabs.First(t => MainTabOrder.WorkspaceKey(t.WorkspaceId) == item.Key));
+            await Close(WorkspaceTabs.Tabs.First(t => MainTabOrder.WorkspaceKey(t.WorkspaceId) == item.Key));
         }
         else if (MainTabOrder.IsRepositoryKey(item.Key))
         {
@@ -138,10 +157,36 @@
         }
     }
 
-    private void Close(WorkspaceTab tab)
+    private async Task Close(WorkspaceTab tab)
+    {
+        var running = TabCloser.CountRunningAgents(tab.WorkspaceId);
+        if (running > 0)
+        {
+            _confirming = tab;
+            _confirmingRunning = running;
+            return;
+        }
+
+        await CloseTabAsync(tab);
+    }
+
+    private async Task ConfirmCloseAsync()
+    {
+        if (_confirming is not { } tab)
+        {
+            return;
+        }
+
+        _confirming = null;
+        await CloseTabAsync(tab);
+    }
+
+    private void CancelClose() => _confirming = null;
+
+    private async Task CloseTabAsync(WorkspaceTab tab)
     {
         var wasShown = IsWorkspaceShown(tab.WorkspaceId);
-        var next = WorkspaceTabs.Close(tab.WorkspaceId);
+        var next = await TabCloser.CloseAsync(tab.WorkspaceId);
         if (wasShown)
         {
             Navigation.NavigateTo(next is null ? AppRoutes.Home : ViewState.RouteOf(next.WorkspaceId));

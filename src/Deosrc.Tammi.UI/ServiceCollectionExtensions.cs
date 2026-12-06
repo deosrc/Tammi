@@ -115,6 +115,7 @@ public static class ServiceCollectionExtensions
         services.AddSingleton<TerminalLauncher>();
         services.AddSingleton<WorkspaceTerminals>();
         services.AddSingleton<WorkspaceAgents>();
+        services.AddSingleton<WorkspaceTabCloser>();
         services.AddSingleton<WorkspaceGitGraphs>();
         services.AddSingleton<WorkspaceHistoryTabs>();
         services.AddSingleton<GitHookTabs>();
