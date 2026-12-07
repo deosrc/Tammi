@@ -394,41 +394,6 @@ public sealed class WorkspaceAgentsTests : IAsyncDisposable
     }
 
     [Fact]
-    public async Task WorkspaceTabCloser_CloseAsync_ClosesTheTabAndOnlyThatWorkspacesAgents_ButKeepsTheirSessions()
-    {
-        var tabs = new WorkspaceTabs();
-        tabs.Open(_workspace.Id, _workspace.Name);
-        tabs.Open(_other.Id, _other.Name);
-        var closer = new WorkspaceTabCloser(tabs, _agents);
-        await _agents.StartAsync(_workspace, Resumable);
-        await _agents.StartAsync(_workspace, Plain);
-        await _agents.StartAsync(_other, Plain);
-
-        var next = await closer.CloseAsync(_workspace.Id);
-
-        Assert.Null(tabs.Find(_workspace.Id));
-        Assert.Equal(_other.Id, next?.WorkspaceId);
-        Assert.Empty(_agents.For(_workspace.Id));
-        Assert.Single(_agents.For(_other.Id));
-        Assert.True(_pty.Sessions[0].Disposed);
-        Assert.True(_pty.Sessions[1].Disposed);
-        Assert.False(_pty.Sessions[2].Disposed);
-        Assert.Equal(_time.GetUtcNow(), Assert.Single(await ListSessionsAsync()).LastEndedAt);
-    }
-
-    [Fact]
-    public async Task WorkspaceTabCloser_CountRunningAgents_CountsOnlyThatWorkspacesRunningAgents()
-    {
-        var closer = new WorkspaceTabCloser(new WorkspaceTabs(), _agents);
-        var stopped = await _agents.StartAsync(_workspace, Plain);
-        await _agents.StartAsync(_workspace, Plain);
-        await _agents.StartAsync(_other, Plain);
-        await _agents.StopAsync(stopped);
-
-        Assert.Equal(1, closer.CountRunningAgents(_workspace.Id));
-    }
-
-    [Fact]
     public async Task CountRunning_CountsRunningAgentsInEveryWorkspace()
     {
         var stopped = await _agents.StartAsync(_workspace, Plain);

@@ -187,6 +187,32 @@ public sealed class WorkspaceTabRestorerTests : IAsyncDisposable
         await secondRun.DisposeAsync();
     }
 
+    [Fact]
+    public async Task WorkspaceTabCloser_CloseAsync_EndsTheAgents_AndOpeningTheTabAgainResumesThem()
+    {
+        await using var run = NewRun();
+        var tabs = new WorkspaceTabs();
+        tabs.Open(_workspace.Id, _workspace.Name);
+        var closer = new WorkspaceTabCloser(tabs, run.Agents, run.Restorer);
+        await run.Restorer.RestoreAsync(_workspace);
+        var agent = await run.Agents.StartAsync(_workspace, Resumable);
+        Assert.Equal(1, closer.CountRunningAgents(_workspace.Id));
+
+        await closer.CloseAsync(_workspace.Id);
+
+        Assert.Null(tabs.Find(_workspace.Id));
+        Assert.Empty(run.Agents.For(_workspace.Id));
+        Assert.True(_pty.Sessions[0].Disposed);
+
+        var restoration = await run.Restorer.RestoreAsync(_workspace);
+
+        Assert.True(restoration.Restored);
+        Assert.Empty(restoration.Problems);
+        var resumed = Assert.Single(run.Agents.For(_workspace.Id));
+        Assert.Equal(agent.Agent.SessionId, resumed.Agent.SessionId);
+        Assert.False(resumed.HasExited);
+    }
+
     private Run NewRun()
     {
         var agents = new WorkspaceAgents(

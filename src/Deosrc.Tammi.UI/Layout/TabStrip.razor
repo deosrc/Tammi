@@ -27,7 +27,7 @@
         <h3 class="close-workspace-confirm-title">Close the running agents?</h3>
         <p>
             @(_confirmingRunning == 1 ? "An agent is running." : $"{_confirmingRunning} agents are running.")
-            Closing the tab stops its agents. Their sessions are kept, so they can be resumed later.
+            Closing the tab ends them to save resources. They're resumed when the workspace's tab is opened again.
         </p>
         <div class="workspace-details-actions">
             <FluentButton Class="danger-button" Appearance="ButtonAppearance.Primary" OnClick="ConfirmCloseAsync">Close tab</FluentButton>
