@@ -2013,11 +2013,42 @@ fluent-link {
   min-height: 100%;
 }
 
+/* The two sides of a conflicted file: panes like the side by side diff's, which stay side by side when it's narrow. */
+.git-diff-sides {
+  display: flex;
+  min-height: 100%;
+}
+
 .git-diff-pane {
   flex: 1 1 0;
   min-width: 0;
   overflow-x: auto;
   overscroll-behavior-x: none;
+}
+
+/* The heading of a side in the comparison of a conflicted file. */
+.git-diff-side-title {
+  padding: var(--spacingVerticalXS) var(--spacingHorizontalM);
+  border-bottom: 1px solid var(--color-border);
+  font-weight: var(--fontWeightSemibold);
+}
+
+/* The checkbox that takes a conflicted file's change from a side. Narrow, and the row height stays one line. */
+.git-diff-pick {
+  width: 2em;
+  padding: 0 var(--spacingHorizontalXS);
+  text-align: center;
+  line-height: 1;
+}
+
+.git-diff-pick input {
+  margin: 0;
+  vertical-align: middle;
+}
+
+/* A change that both sides made differently and that hasn't been chosen. */
+.git-diff-pick-undecided {
+  box-shadow: inset 3px 0 0 var(--colorPaletteDarkOrangeBorderActive);
 }
 
 .git-diff-pane + .git-diff-pane {

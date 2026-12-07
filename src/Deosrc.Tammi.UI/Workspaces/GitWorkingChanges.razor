@@ -69,6 +69,12 @@
             <PointMenu @key="menu" X="menu.X" Y="menu.Y" Label="@(menu.Staged ? "Staged changes" : "Unstaged changes")"
                        OnClose="() => _menu = null">
                 <FluentMenuItem Disabled="@_stashing" OnClick="() => StashFromMenu(menu)">@menu.Describe("Stash")</FluentMenuItem>
+                @if (!menu.Staged && menu.Folder is null && menu.Files is [{ IsConflicted: true } conflicted])
+                {
+                    <FluentMenuItem OnClick="() => CompareFromMenu(conflicted, GitDiffSource.ConflictSides)">Compare both sides with the common ancestor</FluentMenuItem>
+                    <FluentMenuItem OnClick="() => ResolveFromMenu(conflicted, GitConflictSide.Ours)">Resolve by keeping ours</FluentMenuItem>
+                    <FluentMenuItem OnClick="() => ResolveFromMenu(conflicted, GitConflictSide.Theirs)">Resolve by keeping theirs</FluentMenuItem>
+                }
                 @if (!menu.Staged)
                 {
                     <FluentMenuItem Class="danger-menu-item" OnClick="() => DiscardFromMenu(menu)">@menu.Describe("Discard")…</FluentMenuItem>
@@ -460,7 +466,11 @@
             return Task.CompletedTask;
         }
 
-        return Graph.OpenDiffAsync(staged ? GitDiffSource.Staged : GitDiffSource.Unstaged, change.Path, change.OldPath);
+        // A conflicted file's own diff is only conflict markers, so show what each side changed instead.
+        GitDiffSource source = staged ? GitDiffSource.Staged
+            : change.IsConflicted ? GitDiffSource.ConflictSides
+            : GitDiffSource.Unstaged;
+        return Graph.OpenDiffAsync(source, change.Path, change.OldPath);
     }
 
     // The right-click menu of a file or folder: Stash, and Discard on the unstaged list. `Folder` is set when it's
@@ -491,6 +501,18 @@
 
     private void OpenFolderMenu(MouseEventArgs e, string folder, IReadOnlyList<FileChange> files, bool staged) =>
         _menu = new FileMenu(e.ClientX, e.ClientY, staged, files, folder);
+
+    private Task CompareFromMenu(FileChange file, GitDiffSource source)
+    {
+        _menu = null;
+        return Graph.OpenDiffAsync(source, file.Path);
+    }
+
+    private Task ResolveFromMenu(FileChange file, GitConflictSide side)
+    {
+        _menu = null;
+        return Graph.ResolveConflictAsync(file, side);
+    }
 
     private void DiscardFromMenu(FileMenu menu)
     {

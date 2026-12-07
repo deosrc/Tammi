@@ -148,6 +148,98 @@ public sealed class GitWorkingTreeTests : IDisposable
         Assert.Equal(fileKept, changes.Length == 1);
     }
 
+    [Fact]
+    public async Task AbortInProgressOperationAsync_ConflictedMerge_RestoresTheBranch()
+    {
+        string clone = await ConflictedMergeAsync();
+        var token = TestContext.Current.CancellationToken;
+        Assert.Equal(GitInProgressOperation.Merge, await _tree.GetInProgressOperationAsync(clone, token));
+
+        await _tree.AbortInProgressOperationAsync(clone, token);
+
+        Assert.Equal(GitInProgressOperation.None, await _tree.GetInProgressOperationAsync(clone, token));
+        Assert.Empty(_reader.ReadStatus(clone).Changes);
+        Assert.Equal("b", File.ReadAllText(Path.Combine(clone, "same.txt")));
+    }
+
+    [Fact]
+    public async Task AbortInProgressOperationAsync_NothingInProgress_Throws()
+    {
+        string clone = await CloneAsync();
+
+        await Assert.ThrowsAsync<GitException>(() => _tree.AbortInProgressOperationAsync(clone, TestContext.Current.CancellationToken));
+    }
+
+    [Theory]
+    [InlineData(GitConflictSide.Ours, "b")]
+    [InlineData(GitConflictSide.Theirs, "a")]
+    public async Task ResolveConflictAsync_KeepsTheChosenSideAndStagesIt(GitConflictSide side, string expected)
+    {
+        string clone = await ConflictedMergeAsync();
+
+        await _tree.ResolveConflictAsync(clone, "same.txt", side, TestContext.Current.CancellationToken);
+
+        Assert.Equal(expected, File.ReadAllText(Path.Combine(clone, "same.txt")));
+        Assert.DoesNotContain(_reader.ReadStatus(clone).Changes, change => change.IsConflicted);
+    }
+
+    [Theory]
+    [InlineData(GitDiffSource.ConflictOurs, "b")]
+    [InlineData(GitDiffSource.ConflictTheirs, "a")]
+    public async Task ConflictSideDiff_ShowsTheSidesChangesSinceTheBase(GitDiffSource source, string added)
+    {
+        string clone = await ConflictedMergeAsync();
+        var diffs = new GitDiffs(_reader, _repos.Git);
+
+        FileDiff diff = await diffs.ReadAsync(clone, source, "same.txt", new GitDiffOptions(), cancellationToken: TestContext.Current.CancellationToken);
+
+        Assert.Contains(diff.Hunks.SelectMany(hunk => hunk.Lines), line => line.Kind == DiffLineKind.Added && line.Text.Trim() == added);
+    }
+
+    [Fact]
+    public async Task ConflictSideDiff_FileAddedOnBothSides_ShowsEverythingAsAdded()
+    {
+        string clone = await CloneAsync();
+        var token = TestContext.Current.CancellationToken;
+        await _repos.RunAsync(clone, "checkout", "-b", "feature");
+        await _repos.CommitFileAsync(clone, "new.txt", "a", "feature");
+        await _repos.RunAsync(clone, "checkout", "-");
+        await _repos.CommitFileAsync(clone, "new.txt", "b", "main");
+        await Assert.ThrowsAsync<GitCommandException>(
+            () => _repos.Git.RunAsync(clone, ["merge", "--no-edit", "feature"], cancellationToken: token));
+
+        FileDiff diff = await new GitDiffs(_reader, _repos.Git)
+            .ReadAsync(clone, GitDiffSource.ConflictTheirs, "new.txt", new GitDiffOptions(), cancellationToken: token);
+
+        Assert.Contains(diff.Hunks.SelectMany(hunk => hunk.Lines), line => line.Kind == DiffLineKind.Added && line.Text.Trim() == "a");
+    }
+
+    [Fact]
+    public async Task ResolveConflictAsync_WithLines_WritesAndStagesThem()
+    {
+        string clone = await ConflictedMergeAsync();
+        var token = TestContext.Current.CancellationToken;
+
+        Assert.Empty(await _tree.ReadConflictBaseLinesAsync(clone, "same.txt", token));
+        await _tree.ResolveConflictAsync(clone, "same.txt", ["b", "a"], token);
+
+        Assert.Equal("b\na\n", File.ReadAllText(Path.Combine(clone, "same.txt")));
+        Assert.DoesNotContain(_reader.ReadStatus(clone).Changes, change => change.IsConflicted);
+    }
+
+    private async Task<string> ConflictedMergeAsync()
+    {
+        string clone = await CloneAsync();
+        var token = TestContext.Current.CancellationToken;
+        await _repos.RunAsync(clone, "checkout", "-b", "feature");
+        await _repos.CommitFileAsync(clone, "same.txt", "a", "feature");
+        await _repos.RunAsync(clone, "checkout", "-");
+        await _repos.CommitFileAsync(clone, "same.txt", "b", "main");
+        await Assert.ThrowsAsync<GitCommandException>(
+            () => _repos.Git.RunAsync(clone, ["merge", "--no-edit", "feature"], cancellationToken: token));
+        return clone;
+    }
+
     private async Task<string> CloneAsync()
     {
         string remote = await _repos.CreateRemoteAsync("repo");

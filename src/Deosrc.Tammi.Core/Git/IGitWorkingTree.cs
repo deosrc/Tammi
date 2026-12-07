@@ -83,4 +83,50 @@ public interface IGitWorkingTree
     /// <param name="message">The message. An empty message clears the draft.</param>
     /// <param name="cancellationToken">Cancelling kills the git process.</param>
     Task WriteMessageAsync(string path, string message, CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Finds the merge, rebase, cherry-pick or revert that has stopped and is waiting to be finished or aborted.
+    /// </summary>
+    /// <param name="path">The repository's (or submodule's) working directory.</param>
+    /// <param name="cancellationToken">Cancelling kills the git process.</param>
+    Task<GitInProgressOperation> GetInProgressOperationAsync(string path, CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Abandons the operation that's in progress (<c>merge --abort</c>, <c>rebase --abort</c> and so on), putting the
+    /// branch and working directory back as they were before it started.
+    /// </summary>
+    /// <param name="path">The repository's (or submodule's) working directory.</param>
+    /// <param name="cancellationToken">Cancelling kills the git process.</param>
+    /// <exception cref="GitCommandException">Git failed, or nothing is in progress.</exception>
+    Task AbortInProgressOperationAsync(string path, CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Resolves a conflicted file by keeping one side's version of it whole, and stages the result.
+    /// </summary>
+    /// <param name="path">The repository's (or submodule's) working directory.</param>
+    /// <param name="file">The conflicted file.</param>
+    /// <param name="side">The version to keep.</param>
+    /// <param name="cancellationToken">Cancelling kills the git process.</param>
+    /// <exception cref="GitCommandException">Git failed.</exception>
+    Task ResolveConflictAsync(string path, string file, GitConflictSide side, CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Reads the lines of a conflicted file as they were in the common ancestor.
+    /// </summary>
+    /// <param name="path">The repository's (or submodule's) working directory.</param>
+    /// <param name="file">The conflicted file.</param>
+    /// <param name="cancellationToken">Cancelling kills the git process.</param>
+    /// <returns>The lines, or none when the sides both added the file.</returns>
+    Task<IReadOnlyList<string>> ReadConflictBaseLinesAsync(string path, string file, CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Resolves a conflicted file with the lines the user chose, and stages it. The file keeps its line endings, and
+    /// whether it ends with one.
+    /// </summary>
+    /// <param name="path">The repository's (or submodule's) working directory.</param>
+    /// <param name="file">The conflicted file.</param>
+    /// <param name="lines">The resolved file's lines.</param>
+    /// <param name="cancellationToken">Cancelling kills the git process.</param>
+    /// <exception cref="GitCommandException">Git failed.</exception>
+    Task ResolveConflictAsync(string path, string file, IReadOnlyList<string> lines, CancellationToken cancellationToken = default);
 }

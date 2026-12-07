@@ -46,3 +46,24 @@
   gap: var(--spacingVerticalM);
   padding: var(--spacingVerticalM);
 }
+
+/* What's left to choose when a conflicted file's sides are shown. */
+.git-diff-source-note {
+  color: var(--colorNeutralForeground3);
+  white-space: nowrap;
+}
+
+/* The resulting file of a conflicted file's comparison, under the two sides: a share of the height until the user
+   resizes it with the splitter above it, and it scrolls by itself. */
+.git-diff-result {
+  display: flex;
+  flex: 0 0 35%;
+  flex-direction: column;
+  min-height: 0;
+}
+
+.git-diff-result-lines {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+}

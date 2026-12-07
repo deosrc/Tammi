@@ -26,6 +26,13 @@ public sealed record LayoutState
     public int? GitWorkingMessageHeight { get; init; }
 
     /// <summary>
+    /// The height of the resulting file under the two sides of a conflicted file's comparison, in CSS pixels, or
+    /// <see langword="null"/> for its default. It's the height the user chose: the panel is shorter when there isn't
+    /// room for it.
+    /// </summary>
+    public int? GitConflictResultHeight { get; init; }
+
+    /// <summary>
     /// Replaces values that can't be used with the defaults.
     /// </summary>
     public LayoutState Normalize() => this with
@@ -33,5 +40,6 @@ public sealed record LayoutState
         GitGraphDetailsWidth = GitGraphDetailsWidth is > 0 ? GitGraphDetailsWidth : null,
         GitGraphMessageHeight = GitGraphMessageHeight is > 0 ? GitGraphMessageHeight : null,
         GitWorkingMessageHeight = GitWorkingMessageHeight is > 0 ? GitWorkingMessageHeight : null,
+        GitConflictResultHeight = GitConflictResultHeight is > 0 ? GitConflictResultHeight : null,
     };
 }

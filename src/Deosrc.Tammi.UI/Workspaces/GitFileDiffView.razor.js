@@ -1,3 +1,5 @@
+import { attach as attachSplitter } from "../Components/Splitter.razor.js";
+
 // Keeps the two panes of a side by side diff scrolled the same distance sideways. Scroll events don't bubble, so the
 // body listens in the capture phase, which also covers panes that are drawn again when the diff is read again.
 
@@ -33,4 +35,41 @@ export function attach(body) {
       }
     }
   }, true);
+}
+
+// Makes `bar`, the Splitter above the resulting file `panel` in the diff `root`, resize the panel: drag it up to make
+// the panel taller. The panel keeps at least its title and a row, and the two sides above keep some room.
+//
+// The panel starts at `savedHeight`, the height the user chose in pixels (a share of the diff when it's null), and
+// `dotNet.OnResultHeightChanged` is told the height the user chooses.
+export function attachResultSplitter(root, panel, bar, savedHeight, dotNet) {
+  // Null when the diff has left the page before this ran.
+  if (!root || !panel || !bar) {
+    return null;
+  }
+
+  const minimum = 80;
+  const sidesMinimum = 120;
+
+  return attachSplitter({
+    bar,
+    vertical: false,
+    reverse: true,
+    getSize: () => panel.offsetHeight,
+    min: () => minimum,
+    max: () => Math.max(minimum, Math.floor(root.clientHeight - sidesMinimum - bar.offsetHeight)),
+    defaultSize: () => null,
+    apply: (height) => {
+      if (height === null) {
+        panel.style.removeProperty('flex-basis');
+      } else {
+        panel.style.flexBasis = `${height}px`;
+      }
+    },
+    observe: root,
+    saved: savedHeight,
+    save: (height) => dotNet.invokeMethodAsync('OnResultHeightChanged', height).catch(() => {
+      // The diff has gone: the height is lost, which only means the panel opens at its old height next time.
+    }),
+  });
 }
