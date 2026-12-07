@@ -288,6 +288,23 @@ public sealed class WorkspaceAgents(
         agent.Agent.Ended.IsCompleted ? agent.ExitRecorded : Task.CompletedTask;
 
     /// <summary>
+    /// Dismisses the warning that an agent's session was interrupted (see <see cref="WorkspaceAgent.Interrupted"/>), so
+    /// it isn't given again when the session is next resumed. Does nothing if there's no warning.
+    /// </summary>
+    public async Task DismissInterruptionAsync(Workspace workspace, WorkspaceAgent agent)
+    {
+        ArgumentNullException.ThrowIfNull(workspace);
+        ArgumentNullException.ThrowIfNull(agent);
+        if (!agent.DismissInterruption())
+        {
+            return;
+        }
+
+        Changed?.Invoke(agent.WorkspaceId);
+        await RecordSessionAsync(agent, SessionsOf(workspace)).ConfigureAwait(false);
+    }
+
+    /// <summary>
     /// Closes all of a workspace's agents, e.g. before it's deleted.
     /// </summary>
     public Task CloseAllAsync(string workspaceId) =>
@@ -397,7 +414,16 @@ public sealed class WorkspaceAgents(
             TaskScheduler.Default);
 
         var store = SessionsOf(workspace);
-        agent.Agent.StateChanged += _ => Changed?.Invoke(agent.WorkspaceId);
+        agent.Agent.StateChanged += changed =>
+        {
+            // Recorded as it changes, so it's known even if Tammi doesn't get to close the agent.
+            var record = agent.NoteState();
+            Changed?.Invoke(agent.WorkspaceId);
+            if (record)
+            {
+                _ = RecordSessionAsync(agent, store);
+            }
+        };
         agent.Session.TitleChanged += () =>
         {
             Changed?.Invoke(agent.WorkspaceId);
@@ -410,6 +436,8 @@ public sealed class WorkspaceAgents(
             var ended = agent.NoteNewSession(timeProvider.GetUtcNow());
             _ = RecordNewSessionAsync(agent, store, ended);
         };
+        // In case its hooks reported a state before it was followed.
+        agent.NoteState();
         Changed?.Invoke(workspace.Id);
 
         await RecordSessionAsync(agent, store).ConfigureAwait(false);

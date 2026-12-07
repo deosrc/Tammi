@@ -267,6 +267,17 @@ else
             {
                 <PanelMessage OnDismiss="DismissStartError">@_startError</PanelMessage>
             }
+            @* Shown whichever tab is, as the unfinished work is in the workspace. Not keyed by the agent alone: its
+               terminal is a sibling with that key, and Blazor throws on a duplicate. *@
+            @foreach (var interrupted in _tabs.OfType<WorkspaceAgent>().Where(agent => agent.Interrupted))
+            {
+                <PanelMessage @key="(nameof(WorkspaceAgent.Interrupted), interrupted)" Intent="MessageBarIntent.Warning"
+                              OnDismiss="() => DismissInterruptionAsync(interrupted)">
+                    <CopyOnClick Block="true">
+                        @($"{interrupted.Name}'s session was interrupted. There may be unfinished work in the workspace.")
+                    </CopyOnClick>
+                </PanelMessage>
+            }
             @if (_shown is IWorkspaceProcess shownProcess)
             {
                 <Terminal @key="shownProcess" Session="shownProcess.Session" />
@@ -323,6 +334,9 @@ else
     private string? _startError;
 
     private void DismissStartError() => _startError = null;
+
+    private Task DismissInterruptionAsync(WorkspaceAgent agent) =>
+        _listing?.Workspace is { } workspace ? Agents.DismissInterruptionAsync(workspace, agent) : Task.CompletedTask;
 
     // The workspace's main area tabs after the dashboard, in the order they started.
     private IReadOnlyList<IMainAreaTab> _tabs = [];
