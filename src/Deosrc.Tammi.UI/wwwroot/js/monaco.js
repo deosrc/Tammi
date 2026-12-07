@@ -11,11 +11,30 @@ export function loadMonaco() {
     script.onerror = () => reject(new Error('The Monaco Editor could not be loaded.'));
     script.onload = () => {
       window.require.config({ paths: { vs: base } });
-      window.require(['vs/editor/editor.main'], () => resolve(window.monaco), reject);
+      window.require(['vs/editor/editor.main'], () => {
+        highlightOnly(window.monaco);
+        resolve(window.monaco);
+      }, reject);
     };
     document.head.appendChild(script);
   });
   return loading;
+}
+
+// For these languages Monaco also checks the code and offers help with writing it, using web workers that aren't
+// shipped. Tammi only wants their highlighting: a diff mustn't underline what looks wrong in half a project. JSON's
+// highlighting is one of those features, so it's the one left on.
+function highlightOnly(monaco) {
+  const { css, html, json, typescript } = monaco;
+  for (const defaults of [
+    css.cssDefaults, css.lessDefaults, css.scssDefaults,
+    html.handlebarDefaults, html.htmlDefaults, html.razorDefaults,
+    typescript.javascriptDefaults, typescript.typescriptDefaults,
+  ]) {
+    defaults.setModeConfiguration({});
+  }
+
+  json.jsonDefaults.setModeConfiguration({ tokens: true });
 }
 
 // The app's theme, as ThemeSynchroniser sets it on the root element, or the system's when it's left to the browser.

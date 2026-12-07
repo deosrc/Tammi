@@ -487,8 +487,10 @@ repositories…**, a flow of two steps that reuse the Create Workspace steps for
     back to the list, which keeps its scroll position and selection. Binary files say so instead, as does a file with a
     version over 5 MB, which is too large to show.
     - The editor compares the whole of the old and new text itself, so changes may be grouped differently from
-      `git diff`. The working file is read as git would store it, and a change of line endings alone isn't marked. Text
-      is shown without syntax highlighting.
+      `git diff`. The working file is read as git would store it, and a change of line endings alone isn't marked.
+    - **Syntax highlighting:** the language is chosen from the file's name, or else its first line. Every language the
+      Monaco Editor can highlight is included; others (e.g. TOML) are plain text. Code isn't checked, so nothing is
+      underlined as a mistake.
     - **Settings:** how diffs are shown is chosen in the diff's own header: the layout (unified or side by side) is
       always visible, and a settings button beside the close button opens a popover with ignoring whitespace, tab width
       and context lines. There's no diff section in Settings. Each choice is saved with the other settings, so it applies
@@ -503,7 +505,7 @@ repositories…**, a flow of two steps that reuse the Create Workspace steps for
     - **Side by side:** the old version on the left and the new on the right. When the space for the diff is narrower
       than 700 pixels (the details panel can be wide) it shows as unified instead.
     - A submodule's diff (the old and new commit) is shown as those two lines, whatever the settings.
-    - Not yet: syntax highlighting, showing whitespace, wrapping long lines and hiding line numbers.
+    - Not yet: showing whitespace, wrapping long lines and hiding line numbers.
   - The split between the list and the details is resizable: drag it, or focus it and use Left and Right. Double-click
     resets it. The details' width is kept as a fixed width in pixels (see [Layout state](#technical-constraints)), so
     every graph opens with it, even after a restart. Each side keeps a minimum width: when the window is too narrow
@@ -1287,7 +1289,8 @@ are left to other tools for now.
   - xterm.js is vendored in the UI library (`wwwroot/lib/xterm`), so the app needs no network access or npm build.
     It's a 6.1 beta, as the keyboard protocols aren't in a stable release yet.
 - The code editor (for git hooks) and the diff editor (for file diffs) are the Monaco Editor, vendored the same way
-  (`wwwroot/lib/monaco`). It's Monaco's AMD build, which needs no bundler, with only the files a shell script needs.
+  (`wwwroot/lib/monaco`). It's Monaco's AMD build, which needs no bundler, with every language's highlighting and
+  without the web workers of its language services.
 
 ## Open Questions
 

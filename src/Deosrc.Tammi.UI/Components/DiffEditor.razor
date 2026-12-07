@@ -3,7 +3,7 @@
 
 @*
     A read-only comparison of two versions of a text: the Monaco Editor's diff editor, unified or side by side, with
-    long runs of unchanged lines folded away. It fills the room its parent gives it, shows as unified when that's too
+    syntax highlighting for the language the file's name suggests, and long runs of unchanged lines folded away. It fills the room its parent gives it, shows as unified when that's too
     narrow for two columns, and follows the app's light or dark theme. Monaco is custom markup, as Fluent has no diff
     view.
 *@
@@ -20,6 +20,12 @@
     private Shown? _shown;
     private bool _disposed;
     private string? _error;
+
+    /// <summary>
+    /// The file's path, whose name chooses the language that highlights the text.
+    /// </summary>
+    [Parameter]
+    public string Path { get; set; } = "";
 
     /// <summary>
     /// The text before the change.
@@ -57,7 +63,7 @@
     [Parameter]
     public int ContextLines { get; set; }
 
-    private Shown Current => new(Original, Modified, SideBySide, IgnoreTrimWhitespace, TabSize, ContextLines);
+    private Shown Current => new(Path, Original, Modified, SideBySide, IgnoreTrimWhitespace, TabSize, ContextLines);
 
     protected override async Task OnAfterRenderAsync(bool firstRender)
     {
@@ -139,5 +145,5 @@
     }
 
     private sealed record Shown(
-        string Original, string Modified, bool SideBySide, bool IgnoreTrimWhitespace, int TabSize, int ContextLines);
+        string Path, string Original, string Modified, bool SideBySide, bool IgnoreTrimWhitespace, int TabSize, int ContextLines);
 }

@@ -145,7 +145,7 @@
         }
         else if (Graph.ActiveVersions is { } versions)
         {
-            <DiffEditor Original="@versions.Old" Modified="@versions.New"
+            <DiffEditor Path="@(Graph.DiffTarget?.Path ?? "")" Original="@versions.Old" Modified="@versions.New"
                         SideBySide="Current.DiffLayout == GitDiffLayout.SideBySide"
                         IgnoreTrimWhitespace="Current.DiffIgnoreTrimWhitespace"
                         TabSize="Current.DiffTabWidth" ContextLines="Current.DiffContextLines" />
