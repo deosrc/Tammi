@@ -23,9 +23,9 @@
 @if (_confirming is { } confirming)
 {
     @* Closing a workspace's tab stops its agents, so a running one is asked about first. *@
-    <div class="close-workspace-confirm" role="alertdialog" aria-label="Close @confirming.Name?">
+    <div class="close-workspace-confirm" role="alertdialog" aria-label="Close the running agents?">
+        <h3 class="close-workspace-confirm-title">Close the running agents?</h3>
         <p>
-            <strong>Close @confirming.Name?</strong>
             @(_confirmingRunning == 1 ? "An agent is running." : $"{_confirmingRunning} agents are running.")
             Closing the tab stops its agents. Their sessions are kept, so they can be resumed later.
         </p>

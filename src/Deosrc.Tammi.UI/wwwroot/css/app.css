@@ -2343,3 +2343,9 @@ fluent-menu-list {
   flex-direction: column;
   gap: var(--space-3);
 }
+
+.close-workspace-confirm-title {
+    margin: 0 0 8px;
+    font-size: 1rem;
+    font-weight: 600;
+}
