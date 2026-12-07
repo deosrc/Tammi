@@ -41,7 +41,9 @@ public sealed class GitSync(IGitCli git) : IGitSync
         List<string> arguments = ["push", "--progress"];
         if (force)
         {
-            arguments.Add("--force-with-lease");
+            // The lease alone passes once the remote's new commits have been fetched, as happens in the background, so
+            // also require them to have been in the local branch.
+            arguments.AddRange(["--force-with-lease", "--force-if-includes"]);
         }
 
         if (!upstream.Succeeded)

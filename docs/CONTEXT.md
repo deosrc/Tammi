@@ -771,14 +771,20 @@ Operations available in the Workspace View:
 for. They run the `git` CLI, so the user's git config and credential helpers apply, and Tammi never prompts for
 credentials (a git that would need a terminal prompt fails instead).
 - **Fetch** gets every remote, pruning deleted branches, and also fetches the repository's checked-out submodules.
+- **Auto-fetch:** a git graph does the same fetch when its tab is switched to, and every 5 minutes while it's shown. An
+  auto-fetch never starts within 1 minute of that graph's last fetch (automatic or not). The limit doesn't apply to the
+  Fetch button. The Fetch button spins while it runs, and
+  Pull and Push stay enabled: one clicked then waits for it to finish. A failure isn't shown. After the remote refuses
+  authentication, the graph stops auto-fetching, so a credential prompt doesn't keep coming back, until a fetch, pull
+  or push in it works. The times aren't settings, and auto-fetch can't be turned off.
 - **Pull** brings the checked-out branch up to date with its upstream. It follows the user's `pull.rebase` and
   `pull.ff` config, and merges when neither is set. A conflicted pull is left in the working directory, where the
   conflicts show in the working changes to resolve.
 - **Push** pushes the checked-out branch. A branch with no upstream is pushed to `origin` (or the only remote) and
   starts tracking it.
 - When a push is rejected as non-fast-forward (e.g. after a rebase or amend), the error offers **Force push**. Only
-  clicking it force pushes, with `--force-with-lease` so it still refuses if the remote branch has moved since the last
-  fetch. A rejection that says to fetch first just says to pull.
+  clicking it force pushes, with `--force-with-lease` and `--force-if-includes` so it still refuses if the remote
+  branch has commits that were never in the local one, even if auto-fetch has fetched them. A rejection that says to fetch first just says to pull.
 - Pull and push need a branch, so they fail with a clear message on a detached HEAD (as submodules usually are).
 - While one runs, git's progress is shown under the toolbar and the buttons are disabled. A failure is shown there
   too, worded for what went wrong (authentication, unreachable remote, conflicts, uncommitted changes that would be

@@ -23,7 +23,7 @@
                 <div class="git-graph-sync" role="group" aria-label="Sync with the remote">
                     <FluentButton Appearance="ButtonAppearance.Subtle" Title="Download new commits from the remotes"
                                   IconStart="@(new Icons.Regular.Size20.ArrowSync())"
-                                  Loading="@(Graph.Syncing == GitSyncOperation.Fetch)"
+                                  Loading="@(Graph.Syncing == GitSyncOperation.Fetch || (Graph.Syncing is null && Graph.IsAutoFetching))"
                                   Disabled="@(Graph.Syncing is not null)"
                                   OnClick="() => Graph.SyncAsync(GitSyncOperation.Fetch)">Fetch</FluentButton>
                     <FluentButton Appearance="ButtonAppearance.Subtle"
@@ -504,6 +504,8 @@
     private WorkspaceGitStatusMonitor? _monitor;
     private bool _disposed;
     private bool _stashing;
+    // Stops the automatic fetches of the graph shown.
+    private CancellationTokenSource? _autoFetch;
 
     [Parameter, EditorRequired]
     public WorkspaceGitGraph Graph { get; set; } = null!;
@@ -589,9 +591,27 @@
             _monitor.Changed += OnFilesChanged;
         }
 
+        StopAutoFetching();
+
         // The first time, this reads the first page. Coming back to a graph read before, it's read again only if its
         // refs have changed.
-        await Graph.LoadAsync();
+        var graph = Graph;
+        await graph.LoadAsync();
+
+        // Only while this graph is still the one shown, which it may not be once it's been read.
+        if (!_disposed && ReferenceEquals(_attached, graph))
+        {
+            StopAutoFetching();
+            _autoFetch = new CancellationTokenSource();
+            _ = graph.KeepFetchedAsync(_autoFetch.Token);
+        }
+    }
+
+    private void StopAutoFetching()
+    {
+        _autoFetch?.Cancel();
+        _autoFetch?.Dispose();
+        _autoFetch = null;
     }
 
     protected override async Task OnAfterRenderAsync(bool firstRender)
@@ -624,6 +644,7 @@
     public async ValueTask DisposeAsync()
     {
         _disposed = true;
+        StopAutoFetching();
         Options.Changed -= OnOptionsChanged;
         if (_monitor is not null)
         {
