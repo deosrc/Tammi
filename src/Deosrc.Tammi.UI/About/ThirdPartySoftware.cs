@@ -36,7 +36,7 @@ public static class ThirdPartySoftware
             "https://github.com/xoofx/markdig", LicenseFile: "markdig.txt"),
         new("marked", "Used by the Monaco Editor to show Markdown in its hovers", ThirdPartyPlatforms.All, "MIT",
             "https://github.com/markedjs/marked", LicenseFile: "marked.txt"),
-        new("Monaco Editor", "The editor for git hooks", ThirdPartyPlatforms.All, "MIT",
+        new("Monaco Editor", "The editor for git hooks, and the view of file diffs", ThirdPartyPlatforms.All, "MIT",
             "https://github.com/microsoft/monaco-editor", LicenseFile: "monaco-editor.txt"),
         new("Photino", "Photino.Blazor, Photino.NET and Photino.Native: the Linux host window",
             ThirdPartyPlatforms.Linux, "Apache-2.0",

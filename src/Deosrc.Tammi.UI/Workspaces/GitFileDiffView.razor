@@ -7,8 +7,8 @@
 @inject GitGraphViewOptions Options
 @inject LayoutStateStore LayoutStore
 @* A file's diff, shown in place of the git graph: the file's path, a button for the diff settings and a close button that goes back to the graph,
-   then the changed lines, unified or side by side as the settings say. Side by side falls back to unified when the
-   space is too narrow for two columns. *@
+   then the changes in a read-only diff editor, unified or side by side as the settings say. A conflicted file's two
+   sides, and a submodule's commits, are drawn as tables. *@
 
 <section class="git-diff" aria-label="File diff" @ref="_root">
     <header class="git-diff-header">
@@ -35,11 +35,12 @@
         <FluentPopover AnchorId="@_settingsButtonId" Opened="_settingsOpen" OpenedChanged="opened => _settingsOpen = opened"
                        Width="20rem">
             <div class="git-diff-settings-popover" role="dialog" aria-label="Diff settings">
-                <FluentSelect Label="Whitespace" Items="_whitespaces" OptionText="@(whitespace => WhitespaceText(whitespace))"
-                              Value="Current.DiffWhitespace"
-                              ValueChanged="@((GitDiffWhitespace whitespace) => Options.SetDiffWhitespaceAsync(whitespace))" />
-                <FluentCheckbox Label="Ignore blank lines" Value="Current.DiffIgnoreBlankLines"
-                                ValueChanged="blank => Options.SetDiffIgnoreBlankLinesAsync(blank)" />
+                @* A conflicted file's sides always show whitespace, as the resolved file is made from them. *@
+                @if (Graph.DiffTarget?.Source != GitDiffSource.ConflictSides)
+                {
+                    <FluentCheckbox Label="Ignore leading and trailing whitespace" Value="Current.DiffIgnoreTrimWhitespace"
+                                    ValueChanged="ignore => Options.SetDiffIgnoreTrimWhitespaceAsync(ignore)" />
+                }
                 @* Recreated after a change that was replaced, so each input shows the saved value. *@
                 <FluentNumberInput @key="@($"tab-width-{_numberRevision}")" TValue="int?" Label="Tab width (columns)"
                                    Min="GitSettings.MinDiffTabWidth" Max="GitSettings.MaxDiffTabWidth" Step="1"
@@ -119,45 +120,9 @@
         {
             <p class="placeholder">No changes to show.</p>
         }
-        else
+        else if (diff.IsSubmodule)
         {
-            @if (Current.DiffLayout == GitDiffLayout.SideBySide && !IsSubmodule(diff))
-            {
-                @* Two panes, each half the width and each scrolling sideways by itself when its lines are too long. The
-                   script keeps their scroll positions the same. Each row is one line high, so the panes stay aligned. *@
-                <div class="git-diff-sbs" style="@TabStyle">
-                    @foreach (var side in new[] { true, false })
-                    {
-                        <div class="git-diff-pane" aria-label="@(side ? "Old version" : "New version")">
-                            <table class="git-diff-table">
-                                <tbody>
-                                    @foreach (var hunk in diff.Hunks)
-                                    {
-                                        <tr class="git-diff-hunk"><td colspan="2">@(side ? hunk.Header : "")&nbsp;</td></tr>
-                                        @foreach (var row in SideBySideAligner.Align(hunk))
-                                        {
-                                            var line = side ? row.Left : row.Right;
-                                            @if (row.IsNote)
-                                            {
-                                                <tr class="git-diff-line git-diff-note"><td class="git-diff-number"></td><td class="git-diff-text">@(side ? row.Left?.Text : "")&nbsp;</td></tr>
-                                            }
-                                            else
-                                            {
-                                                <tr class="git-diff-line git-diff-side-@Side(line)">
-                                                    <td class="git-diff-number">@(side ? line?.OldNumber : line?.NewNumber)</td>
-                                                    <td class="git-diff-text">@line?.Text&nbsp;</td>
-                                                </tr>
-                                            }
-                                        }
-                                    }
-                                </tbody>
-                            </table>
-                        </div>
-                    }
-                </div>
-            }
-            @* Always there for a unified diff, and for a side by side one it's what shows when the space is too narrow. *@
-            <table class="@(Current.DiffLayout == GitDiffLayout.SideBySide ? "git-diff-table git-diff-narrow" : "git-diff-table")" style="@TabStyle">
+            <table class="git-diff-table" style="@TabStyle">
                 <tbody>
                     @foreach (var hunk in diff.Hunks)
                     {
@@ -173,10 +138,17 @@
                     }
                 </tbody>
             </table>
-            @if (diff.IsTruncated)
-            {
-                <p class="placeholder">The diff is too large to show in full.</p>
-            }
+        }
+        else if (Graph.ActiveVersions is { IsTooLarge: true })
+        {
+            <p class="placeholder">The file is too large to show its diff.</p>
+        }
+        else if (Graph.ActiveVersions is { } versions)
+        {
+            <DiffEditor Original="@versions.Old" Modified="@versions.New"
+                        SideBySide="Current.DiffLayout == GitDiffLayout.SideBySide"
+                        IgnoreTrimWhitespace="Current.DiffIgnoreTrimWhitespace"
+                        TabSize="Current.DiffTabWidth" ContextLines="Current.DiffContextLines" />
         }
     </div>
 
@@ -246,17 +218,6 @@
         new(GitDiffLayout.Unified, new Icons.Regular.Size20.TextAlignJustify(), "Unified"),
         new(GitDiffLayout.SideBySide, new Icons.Regular.Size20.SplitVertical(), "Side by side"),
     ];
-
-    private static readonly GitDiffWhitespace[] _whitespaces =
-        [GitDiffWhitespace.Show, GitDiffWhitespace.IgnoreAmount, GitDiffWhitespace.IgnoreAll, GitDiffWhitespace.IgnoreAtEol];
-
-    private static string WhitespaceText(GitDiffWhitespace whitespace) => whitespace switch
-    {
-        GitDiffWhitespace.IgnoreAmount => "Ignore changes in the amount of whitespace",
-        GitDiffWhitespace.IgnoreAll => "Ignore all whitespace",
-        GitDiffWhitespace.IgnoreAtEol => "Ignore whitespace at the end of lines",
-        _ => "Show whitespace changes",
-    };
 
     // A value that isn't a whole number in range is replaced by the current one, by drawing the input again.
     private async Task OnTabWidthChanged(int? width)
@@ -356,7 +317,7 @@
         }
     }
 
-    // The layout and tab width are only drawn differently. The whitespace and context lines need the diff read again.
+    // Most settings only change how the diff is drawn. A conflicted file's context lines need it read again.
     private void OnSettingsChanged() => _ = InvokeAsync(async () =>
     {
         GitDiffOptions options = Current.DiffOptions;
@@ -368,10 +329,6 @@
 
         StateHasChanged();
     });
-
-    // A submodule's diff is the old and new commit, which the layout doesn't apply to.
-    private static bool IsSubmodule(FileDiff diff) =>
-        diff.Hunks.Count == 1 && diff.Hunks[0].Header.StartsWith("@@ Submodule ", StringComparison.Ordinal);
 
     private bool IsFirstOfRegion(ConflictRow row) =>
         Graph.ConflictRows.FirstOrDefault(other => other.Region == row.Region) == row;

@@ -1,7 +1,7 @@
 namespace Deosrc.Tammi.Core.Git;
 
 /// <summary>
-/// Reads a file's diff with <see cref="IGitRepositoryReader"/>, or with the git CLI when whitespace is ignored.
+/// Reads a file's diff with <see cref="IGitRepositoryReader"/>, or with the git CLI for a side of a conflict.
 /// </summary>
 public sealed class GitDiffs(IGitRepositoryReader reader, IGitCli git) : IGitDiffs
 {
@@ -21,26 +21,7 @@ public sealed class GitDiffs(IGitRepositoryReader reader, IGitCli git) : IGitDif
             return await ReadConflictSideAsync(path, source, file, options, cancellationToken).ConfigureAwait(false);
         }
 
-        FileDiff real = reader.ReadDiff(path, source, file, oldPath, sha, options.ContextLines);
-        if (!options.NeedsCli || real.IsBinary || real.Hunks.Count == 0 || IsOnlyAdditions(real))
-        {
-            // Nothing to ignore: a new file is all additions, whatever the whitespace.
-            return real;
-        }
-
-        string[] paths = oldPath is null ? [file] : [file, oldPath];
-        string[] arguments = source switch
-        {
-            GitDiffSource.Commit =>
-                ["show", "--format=", "--first-parent", "-m", "--no-color", "--no-ext-diff", "-M", .. options.ToArguments(), sha ?? "", "--", .. paths],
-            GitDiffSource.Staged =>
-                ["diff", "--cached", "--no-color", "--no-ext-diff", "-M", .. options.ToArguments(), "--", .. paths],
-            _ => ["diff", "--no-color", "--no-ext-diff", .. options.ToArguments(), "--", .. paths],
-        };
-
-        GitCommandResult result = await git.RunAsync(path, arguments, cancellationToken: cancellationToken).ConfigureAwait(false);
-        (IReadOnlyList<DiffHunk> hunks, bool truncated) = FileDiffParser.Parse(result.StandardOutput);
-        return new FileDiff(real.Path, real.OldPath, hunks, IsTruncated: truncated);
+        return reader.ReadDiff(path, source, file, oldPath, sha, options.ContextLines);
     }
 
     /// <summary>
@@ -87,7 +68,4 @@ public sealed class GitDiffs(IGitRepositoryReader reader, IGitCli git) : IGitDif
         (IReadOnlyList<DiffHunk> hunks, bool truncated) = FileDiffParser.Parse(diff.StandardOutput);
         return new FileDiff(file, null, hunks, IsTruncated: truncated);
     }
-
-    private static bool IsOnlyAdditions(FileDiff diff) =>
-        diff.Hunks.All(hunk => hunk.Lines.All(line => line.Kind is DiffLineKind.Added or DiffLineKind.Note));
 }

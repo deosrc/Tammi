@@ -2,7 +2,7 @@ namespace Deosrc.Tammi.Core.Git;
 
 /// <summary>
 /// Reads a file's diff as <see cref="GitDiffOptions"/> say, using the in-process reader when it can and the git CLI
-/// when the diff ignores whitespace.
+/// for a side of a conflict.
 /// </summary>
 public interface IGitDiffs
 {

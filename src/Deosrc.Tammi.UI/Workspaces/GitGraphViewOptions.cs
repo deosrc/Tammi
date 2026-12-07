@@ -136,18 +136,11 @@ public sealed class GitGraphViewOptions : IDisposable
             : settings with { Git = settings.Git with { DiffLayout = layout } });
 
     /// <summary>
-    /// Chooses how diffs treat whitespace changes, and keeps the choice in the settings, which every open diff follows.
+    /// Chooses whether diffs ignore changes to the whitespace at the start and end of lines, and keeps the choice in
+    /// the settings, which every open diff follows.
     /// </summary>
-    public Task SetDiffWhitespaceAsync(GitDiffWhitespace whitespace) =>
-        SaveAsync(settings => settings.Git.DiffWhitespace == whitespace
-            ? settings
-            : settings with { Git = settings.Git with { DiffWhitespace = whitespace } });
-
-    /// <summary>
-    /// Chooses whether diffs ignore changes to blank lines, and keeps the choice in the settings.
-    /// </summary>
-    public Task SetDiffIgnoreBlankLinesAsync(bool ignore) =>
-        SaveAsync(settings => settings with { Git = settings.Git with { DiffIgnoreBlankLines = ignore } });
+    public Task SetDiffIgnoreTrimWhitespaceAsync(bool ignore) =>
+        SaveAsync(settings => settings with { Git = settings.Git with { DiffIgnoreTrimWhitespace = ignore } });
 
     /// <summary>
     /// Chooses how many columns a tab is drawn as in diffs, and keeps the choice in the settings. A value out of range
