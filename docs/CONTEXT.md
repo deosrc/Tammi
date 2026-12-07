@@ -1083,6 +1083,13 @@ are left to other tools for now.
     - The file is versioned like `settings.json`. If it can't be read, no sessions are listed, and Tammi keeps a copy
       of it as `agent-sessions.invalid.json` before it next changes the file.
     - The user can forget a session, so it's no longer offered.
+  - **Interrupted sessions are flagged.** Tammi records with each Agent Session whether its agent is part way through
+    its work (Working or Needs input), updating it as the state changes, so it's known even if Tammi is killed. A
+    session that ended that way (e.g. Tammi or the workspace's tab closed) is **interrupted**. When it's resumed, the
+    Workspace View shows a warning under its tab bar, whichever tab is shown, naming the agent and saying there may be
+    unfinished work in the workspace. There's one for each interrupted agent. It goes when the agent starts Working
+    again or the user dismisses it, and until then the session stays interrupted, including after another restart.
+    Agents without hooks don't report their work, so they're never flagged.
   - Plain terminals aren't restored after a restart.
   - **Agent and Git Graph tabs are reopened after a restart.** Tammi keeps the agents and Git Graphs open in each
     workspace in `.tammi/open-tabs.json`, updating it as they open and close (not as Tammi closes and ends every agent).

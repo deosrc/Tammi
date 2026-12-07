@@ -22,6 +22,8 @@ public sealed class WorkspaceAgent : IWorkspaceProcess
     private string? _lastTitle;
     private string? _recordedTitle;
     private int _titleRecordScheduled;
+    private bool _midWork;
+    private bool _interrupted;
 
     /// <param name="workspaceId">The workspace's ID.</param>
     /// <param name="name">The agent's unique name.</param>
@@ -42,6 +44,7 @@ public sealed class WorkspaceAgent : IWorkspaceProcess
         _sessionCreatedAt = resumed is null ? startedAt : resumed.CreatedAt;
         _lastTitle = resumed?.LastTitle;
         _recordedTitle = resumed?.LastTitle;
+        _interrupted = resumed?.Unfinished ?? false;
         Session = new TerminalSession(agent.Session);
         Session.TitleChanged += NoteTitle;
         NoteTitle();
@@ -129,6 +132,22 @@ public sealed class WorkspaceAgent : IWorkspaceProcess
     }
 
     /// <summary>
+    /// Whether the resumed Agent Session was interrupted part way through its work (see
+    /// <see cref="AgentSession.Unfinished"/>), so there may be unfinished work. It's cleared when the agent next starts
+    /// working, or the user dismisses it (see <see cref="WorkspaceAgents.DismissInterruptionAsync"/>).
+    /// </summary>
+    public bool Interrupted
+    {
+        get
+        {
+            lock (_lock)
+            {
+                return _interrupted;
+            }
+        }
+    }
+
+    /// <summary>
     /// Why the agent's Agent Session couldn't be recorded, so it can't be resumed after a restart, or <c>null</c> if
     /// it was recorded (or there's nothing to record).
     /// </summary>
@@ -154,7 +173,12 @@ public sealed class WorkspaceAgent : IWorkspaceProcess
             var session = AgentSession.Of(Agent, _sessionStartedAt, _lastTitle);
             if (session is not null)
             {
-                session = session with { CreatedAt = _sessionCreatedAt, LastEndedAt = _endedAt };
+                session = session with
+                {
+                    CreatedAt = _sessionCreatedAt,
+                    LastEndedAt = _endedAt,
+                    Unfinished = Unfinished,
+                };
                 _recordedTitle = _lastTitle;
                 _recordedSession = session;
             }
@@ -176,7 +200,12 @@ public sealed class WorkspaceAgent : IWorkspaceProcess
         {
             var ended = _recordedSession is { } previous
                 && !string.Equals(previous.Id, Agent.SessionId, StringComparison.OrdinalIgnoreCase)
-                    ? previous with { LastEndedAt = startedAt, LastTitle = _lastTitle }
+                    ? previous with
+                    {
+                        LastEndedAt = startedAt,
+                        LastTitle = _lastTitle,
+                        Unfinished = previous.Unfinished && !_interrupted,
+                    }
                     : null;
             _sessionStartedAt = startedAt;
             _sessionCreatedAt = startedAt;
@@ -185,6 +214,52 @@ public sealed class WorkspaceAgent : IWorkspaceProcess
             return ended;
         }
     }
+
+    /// <summary>
+    /// Notes the agent's current state. A state its process ends in changes nothing, so work it was part way through
+    /// stays unfinished.
+    /// </summary>
+    /// <returns>Whether <see cref="AgentSession.Unfinished"/> has changed, so the session needs recording.</returns>
+    internal bool NoteState()
+    {
+        lock (_lock)
+        {
+            var before = Unfinished;
+            switch (Agent.State)
+            {
+                case AgentState.Working:
+                    _midWork = true;
+                    _interrupted = false;
+                    break;
+                case AgentState.NeedsInput:
+                    _midWork = true;
+                    break;
+                case AgentState.Idle:
+                    // An earlier interruption stays: only working again or dismissing it clears it.
+                    _midWork = false;
+                    break;
+            }
+
+            return Unfinished != before;
+        }
+    }
+
+    /// <summary>
+    /// Clears <see cref="Interrupted"/>.
+    /// </summary>
+    /// <returns>Whether it was set.</returns>
+    internal bool DismissInterruption()
+    {
+        lock (_lock)
+        {
+            var interrupted = _interrupted;
+            _interrupted = false;
+            return interrupted;
+        }
+    }
+
+    // Read under the lock.
+    private bool Unfinished => _midWork || _interrupted;
 
     /// <summary>
     /// Notes that the agent's process ended at <paramref name="endedAt"/>, and so its Agent Session with it.

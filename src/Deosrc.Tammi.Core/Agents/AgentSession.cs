@@ -24,6 +24,12 @@ namespace Deosrc.Tammi.Core.Agents;
 /// The last title the agent set for its terminal in the session (see <see cref="Terminals.TerminalSession.Title"/>),
 /// which helps tell sessions apart, or <c>null</c> if it hasn't set one.
 /// </param>
+/// <param name="Unfinished">
+/// Whether the agent was part way through its work when last seen: <see cref="AgentState.Working"/> or
+/// <see cref="AgentState.NeedsInput"/>. It stays set if the agent ends then, e.g. as Tammi closes, so resuming the
+/// session warns that it was interrupted (see <see cref="WorkspaceAgent.Interrupted"/>). Agents without hooks don't
+/// report their work, so it's never set for them.
+/// </param>
 public sealed record AgentSession(
     string Id,
     string AgentName,
@@ -31,7 +37,8 @@ public sealed record AgentSession(
     DateTimeOffset LastStartedAt,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] DateTimeOffset? CreatedAt = null,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] DateTimeOffset? LastEndedAt = null,
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? LastTitle = null)
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? LastTitle = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] bool Unfinished = false)
 {
     /// <summary>
     /// Records the session an agent is running.
