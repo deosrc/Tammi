@@ -9,8 +9,8 @@ using Microsoft.Extensions.Logging.Abstractions;
 namespace Deosrc.Tammi.Core.Agents;
 
 /// <summary>
-/// The agents of every workspace. They keep running when a workspace's tab closes, so it can show them again when it
-/// reopens, and they all stop when this is disposed, as the app closes.
+/// The agents of every workspace. A workspace's agents end when its tab closes, and are resumed when it
+/// opens again (see <see cref="WorkspaceTabCloser"/>), and they all stop when this is disposed, as the app closes.
 /// </summary>
 /// <remarks>
 /// Each agent's Agent Sessions are recorded in its workspace's <c>.tammi/agent-sessions.json</c> (see

@@ -602,7 +602,7 @@ the right of the footer, which brings the window forward instead if it's already
     agents give off a faint drift, and an exited one hardly any.
   - When an agent stops working, it throws out a one-off burst of particles in the colour of the state it moved to.
     A setting turns this off.
-  - Agents keep running when a workspace's tab is closed (see [Lifetime](#agents)), so they stay in the visualiser.
+  - Agents end when a workspace's tab is closed (see [Lifetime](#agents)), so they leave the visualiser until it's opened again.
 - **Interaction:**
   - Hovering a workspace shows a tooltip with its name, status, source and how many agents it has (and how many are
     working). Hovering an agent shows its name, its state and its workspace. The tooltip is a dark translucent panel
@@ -1055,8 +1055,11 @@ are left to other tools for now.
   Stopping an agent hangs up its terminal and kills the process if it doesn't exit, so the exit code it then
   gets doesn't mean it failed: a stopped agent is Exited, whatever its exit code.
 - **Lifetime:**
-  - Closing a workspace tab doesn't stop its terminals or agents. They keep running in the background,
-    their status still shows on Home, and reopening the tab reattaches to them.
+  - Closing a workspace tab ends its agents' processes to save resources, so none is left running with no tab to show
+    it. If any are running, Tammi asks first, saying how many, and the user can keep the tab. The agents stay in the
+    workspace's saved tabs, so opening the tab again resumes their Agent Sessions (as after a restart), at the cost of
+    launching them again. Home stops showing their status while the tab is closed. Terminals and git graphs aren't
+    closed: they keep running in the background, and reopening the tab reattaches to them.
   - Closing Tammi warns if any agents are running, saying how many, and the user can cancel. Then it ends all
     terminal and agent processes. Running terminals alone don't warn.
   - **Agent Sessions can be resumed across app restarts.** Tammi records each Agent Session (its ID, the
