@@ -12,9 +12,10 @@ public sealed class WorkspaceGitGraphTests : IDisposable
     private readonly TempRepositories _repos = new();
     private readonly WorkspaceGitGraphs _graphs;
     private readonly FakeTimeProvider _time = new();
+    private readonly InMemorySettingsStore _settings = new();
 
     public WorkspaceGitGraphTests() =>
-        _graphs = new WorkspaceGitGraphs(new GitRepositoryReader(), new GitWorkingTree(_repos.Git), new GitSync(_repos.Git), new GitTags(_repos.Git), new GitBranches(_repos.Git), new GitStash(_repos.Git), new GitDiffs(new GitRepositoryReader(), _repos.Git), new InMemorySettingsStore(), _time);
+        _graphs = new WorkspaceGitGraphs(new GitRepositoryReader(), new GitWorkingTree(_repos.Git), new GitSync(_repos.Git), new GitTags(_repos.Git), new GitBranches(_repos.Git), new GitStash(_repos.Git), new GitDiffs(new GitRepositoryReader(), _repos.Git), _settings, _time);
 
     public void Dispose()
     {
@@ -154,6 +155,31 @@ public sealed class WorkspaceGitGraphTests : IDisposable
 
         Assert.True(await graph.SyncAsync(GitSyncOperation.Fetch));
         Assert.Contains("Second", Subjects(graph));
+    }
+
+    [Fact]
+    public async Task AutoFetchAsync_TurnedOffInTheSettings_DoesNothingUntilTurnedOn()
+    {
+        (Workspace workspace, WorkspaceRepository repository) = await CreateWorkspaceAsync();
+        string other = await CloneOriginAgainAsync(workspace.GetWorktreePath(repository));
+        WorkspaceGitGraph graph = _graphs.Open(workspace, repository);
+        await graph.SetScopeAsync(GitGraphScope.Everything);
+        await graph.LoadAsync();
+        await PushCommitAsync(other, "first.txt", "First");
+
+        await _settings.UpdateAsync(
+            settings => settings with { Git = settings.Git with { AutoFetch = false } },
+            TestContext.Current.CancellationToken);
+        await graph.AutoFetchAsync();
+
+        Assert.DoesNotContain("First", Subjects(graph));
+
+        await _settings.UpdateAsync(
+            settings => settings with { Git = settings.Git with { AutoFetch = true } },
+            TestContext.Current.CancellationToken);
+        await graph.AutoFetchAsync();
+
+        Assert.Contains("First", Subjects(graph));
     }
 
     [Fact]

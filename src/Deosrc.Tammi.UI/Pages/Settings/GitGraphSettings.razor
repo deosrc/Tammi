@@ -1,7 +1,16 @@
 @inherits SettingsSectionBase
 @using Deosrc.Tammi.Core.Settings
+@using Deosrc.Tammi.Core.Workspaces
 
-@* The Git section's options for the git graph: the commit panel's counter for the subject line. *@
+@* The Git section's options for the git graph: auto-fetch, and the commit panel's counter for the subject line. *@
+<div class="settings-field-group">
+    <FluentSwitch Label="Auto-fetch" Value="SettingsStore.Current.Git.AutoFetch"
+                  ValueChanged="OnAutoFetchChanged" />
+    <p class="settings-help">
+        A git graph fetches when you switch to it, and every @((int)WorkspaceGitGraph.AutoFetchInterval.TotalMinutes)
+        minutes while it's shown. The Fetch button works either way.
+    </p>
+</div>
 <div class="settings-field-group">
     @* Recreated after each change, so the input shows the saved value even when an out-of-range value is replaced. *@
     <FluentNumberInput @key="_subjectLimitRevision"
@@ -27,6 +36,9 @@
 
 @code {
     private int _subjectLimitRevision;
+
+    private Task OnAutoFetchChanged(bool enabled) =>
+        UpdateAsync(settings => settings with { Git = settings.Git with { AutoFetch = enabled } });
 
     private async Task OnSubjectLimitChanged(int? value)
     {

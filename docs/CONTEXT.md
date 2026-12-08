@@ -684,6 +684,7 @@ Settings are grouped into sections, listed in a vertical tab list down the left 
       first value it finds for each option. The config is created if missing and its other content is kept. The Generate
       form's file name field warns about a non-default name too, and points to this Host entry option.
   - What a [Git Graph](#workspace-view-tab) shows when it opens: the workspace branch (the default) or everything
+  - **Auto-fetch:** a switch, on by default (see [Git](#git))
 - **Repositories**
   - Monitored Folder(s), each with how many repositories were found in it
   - Manually added local repositories
@@ -776,7 +777,8 @@ credentials (a git that would need a terminal prompt fails instead).
   Fetch button. The Fetch button spins while it runs, and
   Pull and Push stay enabled: one clicked then waits for it to finish. A failure isn't shown. After the remote refuses
   authentication, the graph stops auto-fetching, so a credential prompt doesn't keep coming back, until a fetch, pull
-  or push in it works. The times aren't settings, and auto-fetch can't be turned off.
+  or push in it works. It can be turned off in
+  Settings → Git, which applies straight away, including to graphs already open. The times aren't settings.
 - **Pull** brings the checked-out branch up to date with its upstream. It follows the user's `pull.rebase` and
   `pull.ff` config, and merges when neither is set. A conflicted pull is left in the working directory, where the
   conflicts show in the working changes to resolve.

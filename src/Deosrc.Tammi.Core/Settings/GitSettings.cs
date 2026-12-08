@@ -121,6 +121,11 @@ public sealed record GitSettings
     public int SubjectLimit { get; init; } = DefaultSubjectLimit;
 
     /// <summary>
+    /// Whether git graphs fetch on their own while they're shown. The Fetch button works either way.
+    /// </summary>
+    public bool AutoFetch { get; init; } = true;
+
+    /// <summary>
     /// Replaces out-of-range values, and values this version of Tammi doesn't know, with valid ones, and writes each
     /// folder as a full path, once.
     /// </summary>
@@ -164,11 +169,12 @@ public sealed record GitSettings
         && DiffIgnoreBlankLines == other.DiffIgnoreBlankLines
         && DiffTabWidth == other.DiffTabWidth
         && DiffLayout == other.DiffLayout
-        && DiffContextLines == other.DiffContextLines;
+        && DiffContextLines == other.DiffContextLines
+        && AutoFetch == other.AutoFetch;
 
     /// <inheritdoc />
     public override int GetHashCode() =>
         HashCode.Combine(
             MonitoredFolders.Count, LocalRepositories.Count, StatusRefreshInterval, GraphScope, GraphFileView, SubjectLimit)
-        ^ HashCode.Combine(DiffWhitespace, DiffIgnoreBlankLines, DiffTabWidth, DiffLayout, DiffContextLines);
+        ^ HashCode.Combine(DiffWhitespace, DiffIgnoreBlankLines, DiffTabWidth, DiffLayout, DiffContextLines, AutoFetch);
 }

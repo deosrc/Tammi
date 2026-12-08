@@ -758,13 +758,14 @@ public sealed class WorkspaceGitGraph : IMainAreaTab, IDisposable
     /// <see cref="SyncProblem"/> is left as it was.
     /// </summary>
     /// <remarks>
-    /// It does nothing within <see cref="MinAutoFetchGap"/> of the last fetch, or while a fetch, pull or push is
+    /// It does nothing while <see cref="GitSettings.AutoFetch"/> is off, within <see cref="MinAutoFetchGap"/> of the last fetch, or while a fetch, pull or push is
     /// running. After the remote refuses authentication it also does nothing, so a credential prompt doesn't keep coming
     /// back, until a fetch, pull or push works.
     /// </remarks>
     public async Task AutoFetchAsync()
     {
         if (_disposed
+            || !_settings.Current.Git.AutoFetch
             || _autoFetchPaused
             || (_lastFetched is { } last && _timeProvider.GetElapsedTime(last) < MinAutoFetchGap)
             || !_syncGate.Wait(0))

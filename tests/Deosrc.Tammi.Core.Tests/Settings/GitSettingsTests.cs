@@ -53,5 +53,6 @@ public sealed class GitSettingsTests
         Assert.NotEqual(new GitSettings(), new GitSettings { GraphScope = GitGraphScope.Everything });
         Assert.NotEqual(new GitSettings(), new GitSettings { GraphFileView = GitGraphFileView.Tree });
         Assert.NotEqual(new GitSettings(), new GitSettings { SubjectLimit = 50 });
+        Assert.NotEqual(new GitSettings(), new GitSettings { AutoFetch = false });
     }
 }
