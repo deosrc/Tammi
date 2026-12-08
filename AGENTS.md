@@ -52,6 +52,9 @@ Pitfalls:
 - `FluentMessageBar` and `FluentBadge` are `width: 100%`-style hosts: side margins make a message bar overflow, so give
   it `width: auto`. A badge's icon is white, for filled badges: a tinted badge with an icon needs
   `fill: currentColor !important` on it.
+- `FluentMessageBar`'s dismiss button only hides the bar, with no event (it has no `VisibleChanged`: an unknown
+  parameter is silently ignored), so the message comes back on the next render. For one that can be dismissed, use
+  `PanelMessage` or `DismissibleMessageBar`.
 - `FluentMultiSplitter` reports sizes only as percentages, and its `Min` and `Max` take only `px` or `%`. Use `Splitter`
   for pixel sizes, keyboard resizing and double-click reset.
 - Fluent's `Autofocus` throws, and ends the UI, when the input has gone before it's focused, e.g. Home's search when

@@ -108,6 +108,21 @@ public class AppUpdaterTests
     }
 
     [Fact]
+    public async Task HidesAFailedInstallOnceDismissed()
+    {
+        using var folder = new TempFolder();
+        var (updater, _) = Create(folder, "0.1.0");
+        await updater.CheckAsync(TestContext.Current.CancellationToken);
+        await updater.InstallAsync(TestContext.Current.CancellationToken);
+        Assert.Equal(UpdateStatus.Failed, updater.Status);
+        Assert.True(updater.ShowPrompt);
+
+        updater.Dismiss();
+
+        Assert.False(updater.ShowPrompt);
+    }
+
+    [Fact]
     public async Task CanUpdateOutsideAVersionFolder()
     {
         using var folder = new TempFolder();

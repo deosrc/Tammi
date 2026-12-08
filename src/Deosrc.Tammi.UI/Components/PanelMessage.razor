@@ -1,7 +1,7 @@
 @* A message in a panel, e.g. under the git graph's toolbar: an error (dismissible) or a warning that asks to be
    confirmed, with its own buttons. *@
-<FluentMessageBar Class="panel-message" Intent="Intent" Layout="MessageBarLayout.MultiLine" Title="@Title"
-                  AllowDismiss="@(OnDismiss.HasDelegate)" Visible="true" VisibleChanged="OnVisibleChanged" role="@Role">
+<DismissibleMessageBar Class="panel-message" Intent="Intent" Layout="MessageBarLayout.MultiLine" Title="@Title"
+                  AllowDismiss="@(OnDismiss.HasDelegate)" OnDismiss="OnDismiss" role="@Role">
     <ChildContent>
         @* An error copies when clicked, e.g. to search for it or report it. *@
         @if (Intent == MessageBarIntent.Error && CopyOnClick)
@@ -14,7 +14,7 @@
         }
     </ChildContent>
     <ActionsTemplate>@Actions</ActionsTemplate>
-</FluentMessageBar>
+</DismissibleMessageBar>
 
 @code {
     /// <summary>
@@ -60,6 +60,4 @@
     /// </summary>
     [Parameter]
     public bool CopyOnClick { get; set; } = true;
-
-    private Task OnVisibleChanged(bool visible) => visible ? Task.CompletedTask : OnDismiss.InvokeAsync();
 }
