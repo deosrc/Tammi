@@ -216,6 +216,7 @@ public sealed class WorkspaceGitGraphTests : IDisposable
         Assert.Equal(["README.md", "new.txt"], graph.SelectedChanges!.Select(change => change.Path));
         await graph.OpenDiffAsync(GitDiffSource.Commit, "new.txt", null, graph.SelectedStash!.Sha);
         Assert.Contains(graph.ActiveDiff!.Hunks.SelectMany(hunk => hunk.Lines), line => line.Text.Contains("new"));
+        Assert.Contains("new", graph.ActiveVersions!.New);
 
         await graph.PopStashAsync(graph.SelectedStash!);
 

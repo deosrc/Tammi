@@ -481,27 +481,31 @@ repositories…**, a flow of two steps that reuse the Create Workspace steps for
     its diff shows the old and new commit. The submodule's own uncommitted files aren't part of it: commit them from the
     submodule's own graph tab first.
   - **Diffs:** a file's diff (a commit's changes to it, or a working change's unstaged or staged changes) is shown in
-    place of the list of commits (the details stay beside it) as hunks with old and new line numbers, unified (the default) or side by side. Deselecting the file, or the close button in its top right, goes back to
-    the list, which keeps its scroll position and selection. Binary files say so instead, and very large diffs are cut
-    short (at 20,000 lines of the diff git reports, so ignoring whitespace only makes the diff shorter, and side by side
-    never has more rows than unified has lines).
+    place of the list of commits (the details stay beside it) in a read-only diff editor (see
+    [Technical constraints](#technical-constraints)), with old and new line numbers and the changes within a line
+    highlighted, unified (the default) or side by side. Deselecting the file, or the close button in its top right, goes
+    back to the list, which keeps its scroll position and selection. Binary files say so instead, as does a file with a
+    version over 5 MB, which is too large to show.
+    - The editor compares the whole of the old and new text itself, so changes may be grouped differently from
+      `git diff`. The working file is read as git would store it, and a change of line endings alone isn't marked.
+    - **Syntax highlighting:** the language is chosen from the file's name, or else its first line. Every language the
+      Monaco Editor can highlight is included; others (e.g. TOML) are plain text. Code isn't checked, so nothing is
+      underlined as a mistake.
     - **Settings:** how diffs are shown is chosen in the diff's own header: the layout (unified or side by side) is
-      always visible, and a settings button beside the close button opens a popover with the whitespace handling,
-      ignoring blank lines, tab width and context lines. There's no diff section in Settings. Each choice is saved with
-      the other settings, so it applies straight away, including to diffs already open in other graphs, and is used for
-      the next diff opened, like the file list or tree view.
-    - **Whitespace:** show whitespace changes (the default), ignore changes in the amount of whitespace (`git diff -b`),
-      ignore all whitespace (`-w`) or ignore whitespace at the end of lines (`--ignore-space-at-eol`), and optionally
-      ignore blank lines (`--ignore-blank-lines`). The mode is passed to the git CLI, so the hunks and line numbers are
-      what git reports. It only changes what is shown, never the files. Any future staging by hunk or line must use the
-      real, unfiltered diff.
-    - **Context lines:** unchanged lines around each change (git's `-U<n>`), 5 by default.
+      always visible, and a settings button beside the close button opens a popover with ignoring whitespace, tab width
+      and context lines. There's no diff section in Settings. Each choice is saved with the other settings, so it applies
+      straight away, including to diffs already open in other graphs, and is used for the next diff opened, like the file
+      list or tree view.
+    - **Whitespace:** whitespace changes are shown by default. They can be ignored at the start and end of lines. It only
+      changes what is shown, never the files. Any future staging by hunk or line must use the real, unfiltered diff. A
+      conflicted file's comparison of both sides always shows whitespace changes, as the resolved file is made from it.
+    - **Context lines:** unchanged lines shown around each change, 5 by default. The others are folded away, and can be
+      shown from the diff.
     - **Tab width:** how many columns a tab is drawn as, 1 to 16, 6 by default.
-    - **Side by side:** the old version on the left and the new on the right. Context lines are on both sides, and each
-      run of removed lines sits beside the run of added lines that follows it, with blanks where a side has none. When
-      the space for the diff is narrower than 700 pixels (the details panel can be wide) it shows as unified instead.
-    - A submodule's diff (the old and new commit), renames and binary files are shown as before, whatever the settings.
-    - Not yet: intra-line highlighting, showing whitespace, wrapping long lines and hiding line numbers.
+    - **Side by side:** the old version on the left and the new on the right. When the space for the diff is narrower
+      than 700 pixels (the details panel can be wide) it shows as unified instead.
+    - A submodule's diff (the old and new commit) is shown as those two lines, whatever the settings.
+    - Not yet: showing whitespace, wrapping long lines and hiding line numbers.
   - The split between the list and the details is resizable: drag it, or focus it and use Left and Right. Double-click
     resets it. The details' width is kept as a fixed width in pixels (see [Layout state](#technical-constraints)), so
     every graph opens with it, even after a restart. Each side keeps a minimum width: when the window is too narrow
@@ -1284,8 +1288,9 @@ are left to other tools for now.
     stay with Tammi either way.
   - xterm.js is vendored in the UI library (`wwwroot/lib/xterm`), so the app needs no network access or npm build.
     It's a 6.1 beta, as the keyboard protocols aren't in a stable release yet.
-- The code editor (for git hooks) is the Monaco Editor, vendored the same way (`wwwroot/lib/monaco`). It's Monaco's
-  AMD build, which needs no bundler, with only the files a shell script needs.
+- The code editor (for git hooks) and the diff editor (for file diffs) are the Monaco Editor, vendored the same way
+  (`wwwroot/lib/monaco`). It's Monaco's AMD build, which needs no bundler, with every language's highlighting and
+  without the web workers of its language services.
 
 ## Open Questions
 

@@ -80,4 +80,17 @@ public interface IGitRepositoryReader
     /// <exception cref="GitRepositoryNotFoundException">There's no repository at <paramref name="path"/>.</exception>
     /// <exception cref="GitException">The repository has no commit <paramref name="sha"/>.</exception>
     FileDiff ReadDiff(string path, GitDiffSource source, string file, string? oldPath = null, string? sha = null, int contextLines = GitDiffOptions.DefaultContextLines);
+
+    /// <summary>
+    /// Reads one file's whole text in each of the two states a diff compares. Meant for a file that
+    /// <see cref="ReadDiff"/> says is text and isn't a submodule.
+    /// </summary>
+    /// <param name="path">The repository's working directory.</param>
+    /// <param name="source">Which two states to compare. Not <see cref="GitDiffSource.ConflictSides"/>.</param>
+    /// <param name="file">The file's path relative to the repository root, with <c>/</c> separators.</param>
+    /// <param name="oldPath">For a rename, the path the file was renamed from.</param>
+    /// <param name="sha">For <see cref="GitDiffSource.Commit"/>, the commit's full id.</param>
+    /// <exception cref="GitRepositoryNotFoundException">There's no repository at <paramref name="path"/>.</exception>
+    /// <exception cref="GitException">The repository has no commit <paramref name="sha"/>.</exception>
+    FileVersions ReadVersions(string path, GitDiffSource source, string file, string? oldPath = null, string? sha = null);
 }
