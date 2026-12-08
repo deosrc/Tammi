@@ -784,9 +784,11 @@ credentials (a git that would need a terminal prompt fails instead).
   conflicts show in the working changes to resolve.
 - **Push** pushes the checked-out branch. A branch with no upstream is pushed to `origin` (or the only remote) and
   starts tracking it.
-- When a push is rejected as non-fast-forward (e.g. after a rebase or amend), the error offers **Force push**. Only
+- When a push is rejected as non-fast-forward (e.g. after a rebase or amend), the error offers **Force push**, if a
+  dry run shows it would be accepted. Otherwise it says to pull. Only
   clicking it force pushes, with `--force-with-lease` and `--force-if-includes` so it still refuses if the remote
-  branch has commits that were never in the local one, even if auto-fetch has fetched them. A rejection that says to fetch first just says to pull.
+  branch has commits that were never in the local one, even if auto-fetch has fetched them. A rejection
+  that says to fetch first just says to pull.
 - Pull and push need a branch, so they fail with a clear message on a detached HEAD (as submodules usually are).
 - While one runs, git's progress is shown under the toolbar and the buttons are disabled. A failure is shown there
   too, worded for what went wrong (authentication, unreachable remote, conflicts, uncommitted changes that would be

@@ -41,7 +41,8 @@ public interface IGitSync
     /// that were never in the local one, even if they've been fetched.
     /// </param>
     /// <exception cref="GitSyncException">
-    /// The push failed, e.g. with <see cref="GitSyncFailure.PushRejected"/> or <see cref="GitSyncFailure.ForcePushRequired"/>.
+    /// The push failed, e.g. with <see cref="GitSyncFailure.PushRejected"/>, or with
+    /// <see cref="GitSyncFailure.ForcePushRequired"/> when a force push would be accepted.
     /// </exception>
     Task PushAsync(string path, IProgress<string>? progress = null, CancellationToken cancellationToken = default, bool force = false);
 }
