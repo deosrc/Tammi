@@ -3,9 +3,9 @@
 
 @if (Updater.ShowPrompt)
 {
-    <FluentMessageBar Intent="@(Updater.Status == UpdateStatus.Failed ? MessageBarIntent.Error : MessageBarIntent.Info)"
-                      Layout="MessageBarLayout.SingleLine" AllowDismiss="@CanDismiss" Visible="true"
-                      VisibleChanged="OnVisibleChanged" role="status">
+    <DismissibleMessageBar Intent="@(Updater.Status == UpdateStatus.Failed ? MessageBarIntent.Error : MessageBarIntent.Info)"
+                      Layout="MessageBarLayout.SingleLine" AllowDismiss="@CanDismiss"
+                      OnDismiss="Updater.Dismiss" role="status">
         <ChildContent>
             @switch (Updater.Status)
             {
@@ -33,20 +33,12 @@
                 </FluentButton>
             }
         </ActionsTemplate>
-    </FluentMessageBar>
+    </DismissibleMessageBar>
 }
 
 @code {
     // Not now is the message bar's own dismiss button, shown while there's something to dismiss.
     private bool CanDismiss => Updater.Status is UpdateStatus.Available or UpdateStatus.Failed;
-
-    private void OnVisibleChanged(bool visible)
-    {
-        if (!visible)
-        {
-            Updater.Dismiss();
-        }
-    }
 
     protected override void OnInitialized() => Updater.Changed += OnChanged;
 

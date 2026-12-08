@@ -297,11 +297,12 @@ public sealed class AppUpdater
     }
 
     /// <summary>
-    /// Stops asking about the available release until a newer one is found.
+    /// Stops asking about the available release until a newer one is found, and hides a failed install's message.
     /// </summary>
     public void Dismiss()
     {
         _dismissed = Available?.Version;
+        _installFailed = false;
         Changed?.Invoke();
     }
 

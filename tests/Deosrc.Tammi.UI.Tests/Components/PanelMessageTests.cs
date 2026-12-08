@@ -43,6 +43,19 @@ public sealed class PanelMessageTests : BunitContext
     }
 
     [Fact]
+    public void DismissingItCallsOnDismiss()
+    {
+        var dismissed = 0;
+        var message = Render<PanelMessage>(parameters => parameters
+            .Add(p => p.OnDismiss, () => dismissed++)
+            .AddChildContent("Failed"));
+
+        message.Find("fluent-button[slot=dismiss]").Click();
+
+        Assert.Equal(1, dismissed);
+    }
+
+    [Fact]
     public void AnErrorCopiesWhenClicked()
     {
         var error = Render<PanelMessage>(parameters => parameters.AddChildContent("Couldn't read the diff."));
