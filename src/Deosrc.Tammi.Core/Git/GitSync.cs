@@ -5,6 +5,10 @@ namespace Deosrc.Tammi.Core.Git;
 /// </summary>
 public sealed class GitSync(IGitCli git) : IGitSync
 {
+    // The lease alone passes once the remote's new commits have been fetched, as happens in the background, so also
+    // require them to have been in the local branch.
+    private static readonly string[] s_forceArguments = ["--force-with-lease", "--force-if-includes"];
+
     /// <inheritdoc />
     public Task FetchAsync(string path, IProgress<string>? progress = null, CancellationToken cancellationToken = default) =>
         RunAsync(GitSyncOperation.Fetch, path, ["fetch", "--all", "--prune", "--recurse-submodules=yes", "--progress"], progress, cancellationToken);
@@ -38,19 +42,47 @@ public sealed class GitSync(IGitCli git) : IGitSync
             new GitCommandOptions { ThrowOnError = false },
             cancellationToken).ConfigureAwait(false);
 
-        List<string> arguments = ["push", "--progress"];
-        if (force)
-        {
-            arguments.Add("--force-with-lease");
-        }
-
+        List<string> target = [];
         if (!upstream.Succeeded)
         {
             string remote = await ChooseRemoteAsync(path, cancellationToken).ConfigureAwait(false);
-            arguments.AddRange(["--set-upstream", remote, "HEAD"]);
+            target.AddRange(["--set-upstream", remote, "HEAD"]);
         }
 
-        await RunAsync(GitSyncOperation.Push, path, arguments, progress, cancellationToken).ConfigureAwait(false);
+        List<string> arguments = ["push", "--progress", .. force ? s_forceArguments : [], .. target];
+        try
+        {
+            await RunAsync(GitSyncOperation.Push, path, arguments, progress, cancellationToken).ConfigureAwait(false);
+        }
+        catch (GitSyncException ex) when (ex.Failure == GitSyncFailure.ForcePushRequired)
+        {
+            // Git says "non-fast-forward" both after a rebase and when the remote has someone else's commits that have
+            // been fetched. Only offer a force push that would be accepted.
+            if (await CanForcePushAsync(path, target, cancellationToken).ConfigureAwait(false))
+            {
+                throw;
+            }
+
+            throw new GitSyncException(
+                GitSyncOperation.Push,
+                GitSyncFailure.PushRejected,
+                GitSyncErrors.PushRejectedMessage,
+                ex.Details,
+                ex);
+        }
+    }
+
+    /// <summary>
+    /// Tries the force push without changing anything. The pre-push hook is skipped, as nothing is pushed.
+    /// </summary>
+    private async Task<bool> CanForcePushAsync(string path, IReadOnlyList<string> target, CancellationToken cancellationToken)
+    {
+        GitCommandResult result = await git.RunAsync(
+            path,
+            ["push", "--dry-run", "--no-verify", .. s_forceArguments, .. target],
+            new GitCommandOptions { ThrowOnError = false },
+            cancellationToken).ConfigureAwait(false);
+        return result.Succeeded;
     }
 
     private async Task RunAsync(

@@ -2002,18 +2002,8 @@ fluent-link {
   background: var(--colorBrandBackground2);
 }
 
-/* Two columns need room: below this width a side by side diff shows as unified. */
-.git-diff-narrow {
-  display: none;
-}
-
-/* At least as tall as the body, so the panes reach its bottom and a sideways scroll anywhere on them scrolls. */
-.git-diff-sbs {
-  display: flex;
-  min-height: 100%;
-}
-
-/* The two sides of a conflicted file: panes like the side by side diff's, which stay side by side when it's narrow. */
+/* The two sides of a conflicted file, which stay side by side when it's narrow. At least as tall as the body, so the
+   panes reach its bottom and a sideways scroll anywhere on them scrolls. */
 .git-diff-sides {
   display: flex;
   min-height: 100%;
@@ -2053,16 +2043,6 @@ fluent-link {
 
 .git-diff-pane + .git-diff-pane {
   border-left: 1px solid var(--color-border);
-}
-
-@container (max-width: 700px) {
-  .git-diff-sbs {
-    display: none;
-  }
-
-  .git-diff-narrow {
-    display: table;
-  }
 }
 
 .git-diff-number + .git-diff-number {

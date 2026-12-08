@@ -88,15 +88,9 @@ public sealed record GitSettings
     public GitGraphFileView GraphFileView { get; init; } = GitGraphFileView.List;
 
     /// <summary>
-    /// How file diffs treat whitespace changes, as the user last chose in one.
+    /// Whether file diffs ignore changes to the whitespace at the start and end of lines.
     /// </summary>
-    [JsonConverter(typeof(JsonStringEnumConverter<GitDiffWhitespace>))]
-    public GitDiffWhitespace DiffWhitespace { get; init; } = GitDiffWhitespace.Show;
-
-    /// <summary>
-    /// Whether file diffs ignore changes whose lines are all blank.
-    /// </summary>
-    public bool DiffIgnoreBlankLines { get; init; }
+    public bool DiffIgnoreTrimWhitespace { get; init; }
 
     /// <summary>
     /// How many columns a tab is drawn as in file diffs.
@@ -121,6 +115,11 @@ public sealed record GitSettings
     public int SubjectLimit { get; init; } = DefaultSubjectLimit;
 
     /// <summary>
+    /// Whether git graphs fetch on their own while they're shown. The Fetch button works either way.
+    /// </summary>
+    public bool AutoFetch { get; init; } = true;
+
+    /// <summary>
     /// Replaces out-of-range values, and values this version of Tammi doesn't know, with valid ones, and writes each
     /// folder as a full path, once.
     /// </summary>
@@ -136,7 +135,6 @@ public sealed record GitSettings
         GraphScope = Enum.IsDefined(GraphScope) ? GraphScope : GitGraphScope.WorkspaceBranch,
         GraphFileView = Enum.IsDefined(GraphFileView) ? GraphFileView : GitGraphFileView.List,
         SubjectLimit = SubjectLimit is >= MinSubjectLimit and <= MaxSubjectLimit ? SubjectLimit : DefaultSubjectLimit,
-        DiffWhitespace = Enum.IsDefined(DiffWhitespace) ? DiffWhitespace : GitDiffWhitespace.Show,
         DiffTabWidth = DiffTabWidth is >= MinDiffTabWidth and <= MaxDiffTabWidth ? DiffTabWidth : DefaultDiffTabWidth,
         DiffLayout = Enum.IsDefined(DiffLayout) ? DiffLayout : GitDiffLayout.Unified,
         DiffContextLines = DiffContextLines is >= 0 and <= GitDiffOptions.MaxContextLines
@@ -147,7 +145,7 @@ public sealed record GitSettings
     /// <summary>
     /// What file diffs are computed with, as these settings say.
     /// </summary>
-    public GitDiffOptions DiffOptions => new(DiffWhitespace, DiffIgnoreBlankLines, DiffContextLines);
+    public GitDiffOptions DiffOptions => new(DiffContextLines);
 
     /// <summary>
     /// Whether <paramref name="other"/> holds the same settings, comparing the folder lists item by item.
@@ -160,15 +158,15 @@ public sealed record GitSettings
         && GraphScope == other.GraphScope
         && GraphFileView == other.GraphFileView
         && SubjectLimit == other.SubjectLimit
-        && DiffWhitespace == other.DiffWhitespace
-        && DiffIgnoreBlankLines == other.DiffIgnoreBlankLines
+        && DiffIgnoreTrimWhitespace == other.DiffIgnoreTrimWhitespace
         && DiffTabWidth == other.DiffTabWidth
         && DiffLayout == other.DiffLayout
-        && DiffContextLines == other.DiffContextLines;
+        && DiffContextLines == other.DiffContextLines
+        && AutoFetch == other.AutoFetch;
 
     /// <inheritdoc />
     public override int GetHashCode() =>
         HashCode.Combine(
             MonitoredFolders.Count, LocalRepositories.Count, StatusRefreshInterval, GraphScope, GraphFileView, SubjectLimit)
-        ^ HashCode.Combine(DiffWhitespace, DiffIgnoreBlankLines, DiffTabWidth, DiffLayout, DiffContextLines);
+        ^ HashCode.Combine(DiffIgnoreTrimWhitespace, DiffTabWidth, DiffLayout, DiffContextLines, AutoFetch);
 }

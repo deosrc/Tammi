@@ -264,6 +264,37 @@ public sealed class GitSyncTests : IDisposable
     }
 
     [Fact]
+    public async Task PushAsync_Force_RefusesToReplaceFetchedCommitsThatWereNeverIntegrated()
+    {
+        var (_, mine, other) = await TwoClonesAsync();
+        await _repos.CommitFileAsync(other, "a.txt", "a", "Add a");
+        await _repos.RunAsync(other, "push");
+        await _repos.CommitFileAsync(mine, "b.txt", "b", "Add b");
+        await _sync.FetchAsync(mine, cancellationToken: Token);
+
+        GitSyncException ex = await Assert.ThrowsAsync<GitSyncException>(
+            () => _sync.PushAsync(mine, cancellationToken: Token, force: true));
+
+        Assert.Equal(GitSyncFailure.PushRejected, ex.Failure);
+    }
+
+    [Fact]
+    public async Task PushAsync_FetchedCommitsNeverIntegrated_ThrowsPushRejected()
+    {
+        var (_, mine, other) = await TwoClonesAsync();
+        await _repos.CommitFileAsync(other, "a.txt", "a", "Add a");
+        await _repos.RunAsync(other, "push");
+        await _repos.CommitFileAsync(mine, "b.txt", "b", "Add b");
+        await _sync.FetchAsync(mine, cancellationToken: Token);
+
+        GitSyncException ex = await Assert.ThrowsAsync<GitSyncException>(() => _sync.PushAsync(mine, cancellationToken: Token));
+
+        Assert.Equal(GitSyncFailure.PushRejected, ex.Failure);
+        Assert.Contains("Pull first", ex.Message);
+        Assert.Contains("non-fast-forward", ex.Details);
+    }
+
+    [Fact]
     public async Task PushAsync_NoRemote_ThrowsNoRemote()
     {
         string repo = _repos.PathTo("local");

@@ -24,6 +24,16 @@ public sealed class WorkspaceGitGraph : IMainAreaTab, IDisposable
     /// </summary>
     public const int PageSize = 500;
 
+    /// <summary>
+    /// How often <see cref="KeepFetchedAsync"/> fetches.
+    /// </summary>
+    public static readonly TimeSpan AutoFetchInterval = TimeSpan.FromMinutes(5);
+
+    /// <summary>
+    /// The shortest time from the end of one fetch to the start of an automatic one.
+    /// </summary>
+    public static readonly TimeSpan MinAutoFetchGap = TimeSpan.FromMinutes(1);
+
     private readonly IGitRepositoryReader _reader;
     private readonly IGitWorkingTree _workingTree;
     private readonly IGitSync _sync;
@@ -32,6 +42,11 @@ public sealed class WorkspaceGitGraph : IMainAreaTab, IDisposable
     private readonly IGitStash _stash;
     private readonly IGitDiffs _diffs;
     private readonly ISettingsStore _settings;
+    private readonly TimeProvider _timeProvider;
+    // Held while git talks to the remote, so an automatic fetch and a fetch, pull or push don't run at once.
+    private readonly SemaphoreSlim _syncGate = new(1, 1);
+    private long? _lastFetched;
+    private bool _autoFetchPaused;
     private (GitDiffSource Source, string File, string? OldPath, string? Sha)? _diffRequest;
     private readonly SemaphoreSlim _gate = new(1, 1);
     private readonly List<GitGraphRow> _rows = [];
@@ -56,7 +71,8 @@ public sealed class WorkspaceGitGraph : IMainAreaTab, IDisposable
         IGitBranches branches,
         IGitStash stash,
         IGitDiffs diffs,
-        ISettingsStore settings)
+        ISettingsStore settings,
+        TimeProvider timeProvider)
     {
         WorkspaceId = workspace.Id;
         Repository = repository;
@@ -70,6 +86,7 @@ public sealed class WorkspaceGitGraph : IMainAreaTab, IDisposable
         _stash = stash;
         _diffs = diffs;
         _settings = settings;
+        _timeProvider = timeProvider;
         string worktree = workspace.GetWorktreePath(repository);
         Path = submodulePath is null
             ? worktree
@@ -88,7 +105,8 @@ public sealed class WorkspaceGitGraph : IMainAreaTab, IDisposable
         IGitBranches branches,
         IGitStash stash,
         IGitDiffs diffs,
-        ISettingsStore settings)
+        ISettingsStore settings,
+        TimeProvider timeProvider)
     {
         WorkspaceId = StandaloneRepository.IdFor(ownerPath);
         path = StandaloneRepository.Normalize(path);
@@ -104,6 +122,7 @@ public sealed class WorkspaceGitGraph : IMainAreaTab, IDisposable
         _stash = stash;
         _diffs = diffs;
         _settings = settings;
+        _timeProvider = timeProvider;
         Path = path;
         Name = "Git: " + Repository.FolderName;
         StartOrder = MainAreaTabOrder.Next();
@@ -258,6 +277,13 @@ public sealed class WorkspaceGitGraph : IMainAreaTab, IDisposable
     public FileDiff? ActiveDiff { get; private set; }
 
     /// <summary>
+    /// The whole text of the file before and after, to compare in an editor. <see langword="null"/> until
+    /// <see cref="ActiveDiff"/> is read, and for a diff that isn't shown that way: a binary file, a submodule, a file
+    /// with no changes or a <see cref="GitDiffSource.ConflictSides"/> diff.
+    /// </summary>
+    public FileVersions? ActiveVersions { get; private set; }
+
+    /// <summary>
     /// Why the diff couldn't be read, or <see langword="null"/>. Set while <see cref="ActiveDiff"/> is.
     /// </summary>
     public string? DiffProblem { get; private set; }
@@ -363,6 +389,11 @@ public sealed class WorkspaceGitGraph : IMainAreaTab, IDisposable
     /// The fetch, pull or push that's running, or <see langword="null"/> when none is.
     /// </summary>
     public GitSyncOperation? Syncing { get; private set; }
+
+    /// <summary>
+    /// Whether an automatic fetch is running. It isn't counted in <see cref="Syncing"/>.
+    /// </summary>
+    public bool IsAutoFetching { get; private set; }
 
     /// <summary>
     /// The last fetch, pull or push that failed, or <see langword="null"/> if the last one worked (or none has run).
@@ -709,15 +740,83 @@ public sealed class WorkspaceGitGraph : IMainAreaTab, IDisposable
     }
 
     /// <summary>
+    /// Fetches now and then every <see cref="AutoFetchInterval"/> until cancelled, as <see cref="AutoFetchAsync"/>
+    /// does. Run it while the graph is shown. Cancelling doesn't stop a fetch that has started.
+    /// </summary>
+    public async Task KeepFetchedAsync(CancellationToken cancellationToken)
+    {
+        try
+        {
+            using var timer = new PeriodicTimer(AutoFetchInterval, _timeProvider);
+            do
+            {
+                await AutoFetchAsync().ConfigureAwait(false);
+            }
+            while (!_disposed && await timer.WaitForNextTickAsync(cancellationToken).ConfigureAwait(false));
+        }
+        catch (OperationCanceledException)
+        {
+            // The graph is no longer shown.
+        }
+    }
+
+    /// <summary>
+    /// Fetches in the background, then reads the graph again if the refs have changed. A failure isn't reported, and
+    /// <see cref="SyncProblem"/> is left as it was.
+    /// </summary>
+    /// <remarks>
+    /// It does nothing while <see cref="GitSettings.AutoFetch"/> is off, within <see cref="MinAutoFetchGap"/> of the last fetch, or while a fetch, pull or push is
+    /// running. After the remote refuses authentication it also does nothing, so a credential prompt doesn't keep coming
+    /// back, until a fetch, pull or push works.
+    /// </remarks>
+    public async Task AutoFetchAsync()
+    {
+        if (_disposed
+            || !_settings.Current.Git.AutoFetch
+            || _autoFetchPaused
+            || (_lastFetched is { } last && _timeProvider.GetElapsedTime(last) < MinAutoFetchGap)
+            || !_syncGate.Wait(0))
+        {
+            return;
+        }
+
+        try
+        {
+            IsAutoFetching = true;
+            Changed?.Invoke();
+            await _sync.FetchAsync(Path).ConfigureAwait(false);
+        }
+        catch (GitSyncException ex)
+        {
+            _autoFetchPaused = ex.Failure == GitSyncFailure.Authentication;
+        }
+        catch (Exception ex) when (ex is GitException or IOException)
+        {
+            // The next one tries again.
+        }
+        finally
+        {
+            _lastFetched = _timeProvider.GetTimestamp();
+            IsAutoFetching = false;
+            _syncGate.Release();
+        }
+
+        // A fetch that failed for one remote may still have updated others.
+        await RefreshIfChangedAsync().ConfigureAwait(false);
+        Changed?.Invoke();
+    }
+
+    /// <summary>
     /// Fetches, pulls or pushes, then reads the graph again so the new commits and branches show. Does nothing while
-    /// another of them is running. <see cref="Syncing"/> follows it, and a failure is
+    /// another of them is running, and waits for an
+    /// automatic fetch to finish first. <see cref="Syncing"/> follows it, and a failure is
     /// left in <see cref="SyncProblem"/>.
     /// </summary>
     /// <returns>Whether it worked.</returns>
     public Task<bool> SyncAsync(GitSyncOperation operation) => SyncAsync(operation, force: false);
 
     /// <summary>
-    /// Force pushes the checked-out branch with <c>--force-with-lease</c>, for when <see cref="SyncProblem"/> says
+    /// Force pushes the checked-out branch with <c>--force-with-lease</c> and <c>--force-if-includes</c>, for when <see cref="SyncProblem"/> says
     /// <see cref="GitSyncFailure.ForcePushRequired"/> and the user has agreed. Otherwise as <see cref="SyncAsync(GitSyncOperation)"/>.
     /// </summary>
     /// <returns>Whether it worked.</returns>
@@ -735,6 +834,7 @@ public sealed class WorkspaceGitGraph : IMainAreaTab, IDisposable
         Changed?.Invoke();
 
         bool worked = false;
+        await _syncGate.WaitAsync().ConfigureAwait(false);
         try
         {
             Task task = operation switch
@@ -745,6 +845,7 @@ public sealed class WorkspaceGitGraph : IMainAreaTab, IDisposable
             };
             await task.ConfigureAwait(false);
             worked = true;
+            _autoFetchPaused = false;
         }
         catch (GitSyncException ex)
         {
@@ -759,6 +860,12 @@ public sealed class WorkspaceGitGraph : IMainAreaTab, IDisposable
         }
         finally
         {
+            if (operation == GitSyncOperation.Fetch)
+            {
+                _lastFetched = _timeProvider.GetTimestamp();
+            }
+
+            _syncGate.Release();
             Syncing = null;
             Volatile.Write(ref _syncing, 0);
         }
@@ -1126,6 +1233,7 @@ public sealed class WorkspaceGitGraph : IMainAreaTab, IDisposable
         DiffTarget = (file, source);
         _diffRequest = (source, file, oldPath, sha);
         ActiveDiff = null;
+        ActiveVersions = null;
         ActiveTheirsDiff = null;
         DiffProblem = null;
         Changed?.Invoke();
@@ -1133,7 +1241,7 @@ public sealed class WorkspaceGitGraph : IMainAreaTab, IDisposable
     });
 
     /// <summary>
-    /// Reads the shown diff again, e.g. after the whitespace or context settings changed. Does nothing if no diff is
+    /// Reads the shown diff again, e.g. after the context lines setting changed. Does nothing if no diff is
     /// shown. The old diff stays until the new one is read.
     /// </summary>
     public Task ReloadDiffAsync() => RunAsync(() =>
@@ -1164,8 +1272,13 @@ public sealed class WorkspaceGitGraph : IMainAreaTab, IDisposable
             }
             else
             {
-                ActiveDiff = _diffs.ReadAsync(Path, request.Source, request.File, options, request.OldPath, request.Sha)
+                FileDiff diff = _diffs.ReadAsync(Path, request.Source, request.File, options, request.OldPath, request.Sha)
                     .GetAwaiter().GetResult();
+                // The texts first, so they're there as soon as the diff is.
+                ActiveVersions = diff.IsBinary || diff.IsSubmodule || diff.Hunks.Count == 0
+                    ? null
+                    : _reader.ReadVersions(Path, request.Source, request.File, diff.OldPath ?? request.OldPath, request.Sha);
+                ActiveDiff = diff;
                 ActiveTheirsDiff = null;
             }
 
@@ -1191,6 +1304,7 @@ public sealed class WorkspaceGitGraph : IMainAreaTab, IDisposable
         _diffRequest = null;
         DiffTarget = null;
         ActiveDiff = null;
+        ActiveVersions = null;
         ActiveTheirsDiff = null;
         ConflictRows = [];
         ConflictRegions = [];

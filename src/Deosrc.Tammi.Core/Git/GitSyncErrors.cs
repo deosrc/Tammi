@@ -5,6 +5,9 @@ namespace Deosrc.Tammi.Core.Git;
 /// </summary>
 internal static class GitSyncErrors
 {
+    public const string PushRejectedMessage =
+        "The push was rejected because the remote has commits you don't have. Pull first, then push again.";
+
     public static GitSyncException Classify(GitSyncOperation operation, GitCommandResult result)
     {
         string details = Details(result);
@@ -74,7 +77,7 @@ internal static class GitSyncErrors
         {
             return (
                 GitSyncFailure.PushRejected,
-                "The push was rejected because the remote has commits you don't have. Pull first, then push again.");
+                PushRejectedMessage);
         }
 
         if (Contains(text, "no tracking information", "no upstream", "has no upstream branch", "no remote repository specified"))

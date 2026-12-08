@@ -34,7 +34,6 @@
   flex: 1;
   min-height: 0;
   overflow: auto;
-  container-type: inline-size;
   /* Swiping sideways at the edge mustn't go back or forward in the web view's history. */
   overscroll-behavior-x: none;
 }
