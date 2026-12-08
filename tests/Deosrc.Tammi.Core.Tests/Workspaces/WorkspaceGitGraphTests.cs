@@ -3,6 +3,7 @@ using Deosrc.Tammi.Core.Settings;
 using Deosrc.Tammi.Core.Tests.Git;
 using Deosrc.Tammi.Core.Tests.Settings;
 using Deosrc.Tammi.Core.Workspaces;
+using Microsoft.Extensions.Time.Testing;
 
 namespace Deosrc.Tammi.Core.Tests.Workspaces;
 
@@ -10,9 +11,11 @@ public sealed class WorkspaceGitGraphTests : IDisposable
 {
     private readonly TempRepositories _repos = new();
     private readonly WorkspaceGitGraphs _graphs;
+    private readonly FakeTimeProvider _time = new();
+    private readonly InMemorySettingsStore _settings = new();
 
     public WorkspaceGitGraphTests() =>
-        _graphs = new WorkspaceGitGraphs(new GitRepositoryReader(), new GitWorkingTree(_repos.Git), new GitSync(_repos.Git), new GitTags(_repos.Git), new GitBranches(_repos.Git), new GitStash(_repos.Git), new GitDiffs(new GitRepositoryReader(), _repos.Git), new InMemorySettingsStore());
+        _graphs = new WorkspaceGitGraphs(new GitRepositoryReader(), new GitWorkingTree(_repos.Git), new GitSync(_repos.Git), new GitTags(_repos.Git), new GitBranches(_repos.Git), new GitStash(_repos.Git), new GitDiffs(new GitRepositoryReader(), _repos.Git), _settings, _time);
 
     public void Dispose()
     {
@@ -90,6 +93,151 @@ public sealed class WorkspaceGitGraphTests : IDisposable
 
         Assert.False(worked);
         Assert.Equal(GitSyncFailure.Network, graph.SyncProblem?.Failure);
+    }
+
+    [Fact]
+    public async Task AutoFetchAsync_ShowsNewCommits_ButNotWithinTheMinimumGap()
+    {
+        (Workspace workspace, WorkspaceRepository repository) = await CreateWorkspaceAsync();
+        string other = await CloneOriginAgainAsync(workspace.GetWorktreePath(repository));
+        WorkspaceGitGraph graph = _graphs.Open(workspace, repository);
+        await graph.SetScopeAsync(GitGraphScope.Everything);
+        await graph.LoadAsync();
+
+        await PushCommitAsync(other, "first.txt", "First");
+        await graph.AutoFetchAsync();
+
+        Assert.Contains("First", Subjects(graph));
+        Assert.False(graph.IsAutoFetching);
+
+        await PushCommitAsync(other, "second.txt", "Second");
+        _time.Advance(WorkspaceGitGraph.MinAutoFetchGap - TimeSpan.FromSeconds(1));
+        await graph.AutoFetchAsync();
+
+        Assert.DoesNotContain("Second", Subjects(graph));
+
+        _time.Advance(TimeSpan.FromSeconds(1));
+        await graph.AutoFetchAsync();
+
+        Assert.Contains("Second", Subjects(graph));
+    }
+
+    [Fact]
+    public async Task AutoFetchAsync_SoonAfterAManualFetch_DoesNothing()
+    {
+        (Workspace workspace, WorkspaceRepository repository) = await CreateWorkspaceAsync();
+        string other = await CloneOriginAgainAsync(workspace.GetWorktreePath(repository));
+        WorkspaceGitGraph graph = _graphs.Open(workspace, repository);
+        await graph.LoadAsync();
+        await graph.SyncAsync(GitSyncOperation.Fetch);
+
+        await PushCommitAsync(other, "first.txt", "First");
+        await graph.AutoFetchAsync();
+
+        Assert.DoesNotContain("First", Subjects(graph));
+    }
+
+    [Fact]
+    public async Task SyncAsync_Fetch_SoonAfterAnotherFetch_StillFetches()
+    {
+        (Workspace workspace, WorkspaceRepository repository) = await CreateWorkspaceAsync();
+        string other = await CloneOriginAgainAsync(workspace.GetWorktreePath(repository));
+        WorkspaceGitGraph graph = _graphs.Open(workspace, repository);
+        await graph.SetScopeAsync(GitGraphScope.Everything);
+        await graph.LoadAsync();
+        await graph.AutoFetchAsync();
+        await PushCommitAsync(other, "first.txt", "First");
+
+        Assert.True(await graph.SyncAsync(GitSyncOperation.Fetch));
+        Assert.Contains("First", Subjects(graph));
+
+        await PushCommitAsync(other, "second.txt", "Second");
+
+        Assert.True(await graph.SyncAsync(GitSyncOperation.Fetch));
+        Assert.Contains("Second", Subjects(graph));
+    }
+
+    [Fact]
+    public async Task AutoFetchAsync_TurnedOffInTheSettings_DoesNothingUntilTurnedOn()
+    {
+        (Workspace workspace, WorkspaceRepository repository) = await CreateWorkspaceAsync();
+        string other = await CloneOriginAgainAsync(workspace.GetWorktreePath(repository));
+        WorkspaceGitGraph graph = _graphs.Open(workspace, repository);
+        await graph.SetScopeAsync(GitGraphScope.Everything);
+        await graph.LoadAsync();
+        await PushCommitAsync(other, "first.txt", "First");
+
+        await _settings.UpdateAsync(
+            settings => settings with { Git = settings.Git with { AutoFetch = false } },
+            TestContext.Current.CancellationToken);
+        await graph.AutoFetchAsync();
+
+        Assert.DoesNotContain("First", Subjects(graph));
+
+        await _settings.UpdateAsync(
+            settings => settings with { Git = settings.Git with { AutoFetch = true } },
+            TestContext.Current.CancellationToken);
+        await graph.AutoFetchAsync();
+
+        Assert.Contains("First", Subjects(graph));
+    }
+
+    [Fact]
+    public async Task AutoFetchAsync_Failure_IsNotReported()
+    {
+        (Workspace workspace, WorkspaceRepository repository) = await CreateWorkspaceAsync();
+        string clone = workspace.GetWorktreePath(repository);
+        await _repos.RunAsync(clone, "remote", "set-url", "origin", _repos.PathTo("missing.git"));
+        WorkspaceGitGraph graph = _graphs.Open(workspace, repository);
+        await graph.LoadAsync();
+
+        await graph.AutoFetchAsync();
+
+        Assert.Null(graph.SyncProblem);
+        Assert.False(graph.IsAutoFetching);
+    }
+
+    [Fact]
+    public async Task KeepFetchedAsync_FetchesNowAndOnTheInterval_UntilCancelled()
+    {
+        (Workspace workspace, WorkspaceRepository repository) = await CreateWorkspaceAsync();
+        string other = await CloneOriginAgainAsync(workspace.GetWorktreePath(repository));
+        WorkspaceGitGraph graph = _graphs.Open(workspace, repository);
+        await graph.LoadAsync();
+        await PushCommitAsync(other, "first.txt", "First");
+
+        using var stop = new CancellationTokenSource();
+        Task keeping = graph.KeepFetchedAsync(stop.Token);
+        await WaitForAsync(() => !graph.IsAutoFetching && Subjects(graph).Contains("First"));
+
+        await PushCommitAsync(other, "second.txt", "Second");
+        _time.Advance(WorkspaceGitGraph.AutoFetchInterval);
+        await WaitForAsync(() => Subjects(graph).Contains("Second"));
+
+        await stop.CancelAsync();
+        await keeping;
+    }
+
+    private async Task<string> CloneOriginAgainAsync(string clone)
+    {
+        GitCommandResult origin = await _repos.RunAsync(clone, "remote", "get-url", "origin");
+        return await _repos.CloneAsync(origin.OutputLines[0], "other-clone");
+    }
+
+    private async Task PushCommitAsync(string clone, string file, string message)
+    {
+        await _repos.CommitFileAsync(clone, file, message, message);
+        await _repos.RunAsync(clone, "push");
+    }
+
+    private static async Task WaitForAsync(Func<bool> condition)
+    {
+        for (int attempt = 0; attempt < 500 && !condition(); attempt++)
+        {
+            await Task.Delay(20, TestContext.Current.CancellationToken);
+        }
+
+        Assert.True(condition());
     }
 
     [Fact]

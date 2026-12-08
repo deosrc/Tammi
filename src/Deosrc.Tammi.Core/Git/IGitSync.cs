@@ -37,10 +37,12 @@ public interface IGitSync
     /// <param name="cancellationToken">Cancelling kills the git process.</param>
     /// <param name="force">
     /// Replaces the remote branch even though it isn't an ancestor of the local one. It uses
-    /// <c>--force-with-lease</c>, so it still refuses if the remote branch has moved since it was last fetched.
+    /// <c>--force-with-lease</c> and <c>--force-if-includes</c>, so it still refuses if the remote branch has commits
+    /// that were never in the local one, even if they've been fetched.
     /// </param>
     /// <exception cref="GitSyncException">
-    /// The push failed, e.g. with <see cref="GitSyncFailure.PushRejected"/> or <see cref="GitSyncFailure.ForcePushRequired"/>.
+    /// The push failed, e.g. with <see cref="GitSyncFailure.PushRejected"/>, or with
+    /// <see cref="GitSyncFailure.ForcePushRequired"/> when a force push would be accepted.
     /// </exception>
     Task PushAsync(string path, IProgress<string>? progress = null, CancellationToken cancellationToken = default, bool force = false);
 }
