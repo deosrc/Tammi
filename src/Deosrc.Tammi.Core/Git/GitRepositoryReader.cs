@@ -172,6 +172,58 @@ public sealed class GitRepositoryReader : IGitRepositoryReader
     }
 
     /// <inheritdoc />
+    public FileVersions ReadVersions(string path, GitDiffSource source, string file, string? oldPath = null, string? sha = null)
+    {
+        using Repository repository = Open(path);
+        string from = oldPath ?? file;
+        Blob? oldBlob;
+        Blob? newBlob;
+        switch (source)
+        {
+            case GitDiffSource.Commit:
+                Commit commit = repository.Lookup<Commit>(sha)
+                    ?? throw new GitException($"There's no commit {sha} in '{path}'.");
+                oldBlob = BlobAt(commit.Parents.FirstOrDefault()?.Tree, from);
+                // A new file in a stash is only in the stash's tree of new files.
+                newBlob = BlobAt(commit.Tree, file) ?? (oldBlob is null ? BlobAt(UntrackedTreeOf(commit), file) : null);
+                break;
+            case GitDiffSource.Staged:
+                oldBlob = BlobAt(repository.Head.Tip?.Tree, from);
+                newBlob = BlobAt(repository, repository.Index[file]);
+                break;
+            case GitDiffSource.Unstaged:
+                oldBlob = BlobAt(repository, repository.Index[from]);
+                var onDisk = new FileInfo(System.IO.Path.Combine(repository.Info.WorkingDirectory, file));
+                if (onDisk.LinkTarget is null && onDisk.Exists && onDisk.Length > FileVersions.MaxBytes)
+                {
+                    return new FileVersions("", "", IsTooLarge: true);
+                }
+
+                // Stored as git would store it, so line ending conversion isn't seen as a change.
+                newBlob = onDisk.LinkTarget is not null || onDisk.Exists
+                    ? repository.ObjectDatabase.CreateBlob(file)
+                    : null;
+                break;
+            case GitDiffSource.ConflictOurs or GitDiffSource.ConflictTheirs:
+                Conflict? conflict = repository.Index.Conflicts[file];
+                oldBlob = BlobAt(repository, conflict?.Ancestor);
+                newBlob = BlobAt(repository, source == GitDiffSource.ConflictOurs ? conflict?.Ours : conflict?.Theirs);
+                break;
+            default:
+                throw new ArgumentOutOfRangeException(nameof(source), source, "Each side of a conflict is read by itself.");
+        }
+
+        return oldBlob?.Size > FileVersions.MaxBytes || newBlob?.Size > FileVersions.MaxBytes
+            ? new FileVersions("", "", IsTooLarge: true)
+            : new FileVersions(oldBlob?.GetContentText() ?? "", newBlob?.GetContentText() ?? "");
+    }
+
+    private static Blob? BlobAt(Tree? tree, string file) => tree?[file]?.Target as Blob;
+
+    private static Blob? BlobAt(Repository repository, IndexEntry? entry) =>
+        entry is null || entry.Mode == Mode.GitLink ? null : repository.Lookup<Blob>(entry.Id);
+
+    /// <inheritdoc />
     public IReadOnlyList<GitRemote> ReadRemotes(string path)
     {
         using Repository repository = Open(path);

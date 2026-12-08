@@ -1,6 +1,6 @@
 import { attach as attachSplitter } from "../Components/Splitter.razor.js";
 
-// Keeps the two panes of a side by side diff scrolled the same distance sideways. Scroll events don't bubble, so the
+// Keeps the two panes of a conflicted file's comparison scrolled the same distance sideways. Scroll events don't bubble, so the
 // body listens in the capture phase, which also covers panes that are drawn again when the diff is read again.
 
 export function attach(body) {

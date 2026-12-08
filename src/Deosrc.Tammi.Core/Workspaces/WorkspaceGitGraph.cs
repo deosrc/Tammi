@@ -277,6 +277,13 @@ public sealed class WorkspaceGitGraph : IMainAreaTab, IDisposable
     public FileDiff? ActiveDiff { get; private set; }
 
     /// <summary>
+    /// The whole text of the file before and after, to compare in an editor. <see langword="null"/> until
+    /// <see cref="ActiveDiff"/> is read, and for a diff that isn't shown that way: a binary file, a submodule, a file
+    /// with no changes or a <see cref="GitDiffSource.ConflictSides"/> diff.
+    /// </summary>
+    public FileVersions? ActiveVersions { get; private set; }
+
+    /// <summary>
     /// Why the diff couldn't be read, or <see langword="null"/>. Set while <see cref="ActiveDiff"/> is.
     /// </summary>
     public string? DiffProblem { get; private set; }
@@ -1226,6 +1233,7 @@ public sealed class WorkspaceGitGraph : IMainAreaTab, IDisposable
         DiffTarget = (file, source);
         _diffRequest = (source, file, oldPath, sha);
         ActiveDiff = null;
+        ActiveVersions = null;
         ActiveTheirsDiff = null;
         DiffProblem = null;
         Changed?.Invoke();
@@ -1233,7 +1241,7 @@ public sealed class WorkspaceGitGraph : IMainAreaTab, IDisposable
     });
 
     /// <summary>
-    /// Reads the shown diff again, e.g. after the whitespace or context settings changed. Does nothing if no diff is
+    /// Reads the shown diff again, e.g. after the context lines setting changed. Does nothing if no diff is
     /// shown. The old diff stays until the new one is read.
     /// </summary>
     public Task ReloadDiffAsync() => RunAsync(() =>
@@ -1264,8 +1272,13 @@ public sealed class WorkspaceGitGraph : IMainAreaTab, IDisposable
             }
             else
             {
-                ActiveDiff = _diffs.ReadAsync(Path, request.Source, request.File, options, request.OldPath, request.Sha)
+                FileDiff diff = _diffs.ReadAsync(Path, request.Source, request.File, options, request.OldPath, request.Sha)
                     .GetAwaiter().GetResult();
+                // The texts first, so they're there as soon as the diff is.
+                ActiveVersions = diff.IsBinary || diff.IsSubmodule || diff.Hunks.Count == 0
+                    ? null
+                    : _reader.ReadVersions(Path, request.Source, request.File, diff.OldPath ?? request.OldPath, request.Sha);
+                ActiveDiff = diff;
                 ActiveTheirsDiff = null;
             }
 
@@ -1291,6 +1304,7 @@ public sealed class WorkspaceGitGraph : IMainAreaTab, IDisposable
         _diffRequest = null;
         DiffTarget = null;
         ActiveDiff = null;
+        ActiveVersions = null;
         ActiveTheirsDiff = null;
         ConflictRows = [];
         ConflictRegions = [];

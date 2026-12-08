@@ -16,6 +16,11 @@ public sealed record FileDiff(
     bool IsTruncated = false)
 {
     /// <summary>
+    /// Whether this is a submodule's diff: the old and new commit recorded for it, rather than a file's text.
+    /// </summary>
+    public bool IsSubmodule => Hunks.Count == 1 && Hunks[0].Header.StartsWith("@@ Submodule ", StringComparison.Ordinal);
+
+    /// <summary>
     /// A diff of a file with no changes.
     /// </summary>
     public static FileDiff Empty(string path) => new(path, null, []);
