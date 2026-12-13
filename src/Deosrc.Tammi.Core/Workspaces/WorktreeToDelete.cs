@@ -3,7 +3,8 @@ using Deosrc.Tammi.Core.Git;
 namespace Deosrc.Tammi.Core.Workspaces;
 
 /// <summary>
-/// A Workspace Worktree that deleting a workspace removes, with any work that would be lost.
+/// A Workspace Worktree, or a clone in the Workspace Folder, that deleting a workspace removes, with any work that would
+/// be lost.
 /// </summary>
 /// <param name="Path">The worktree folder's full path, in the Workspace Folder.</param>
 /// <param name="Health">Whether the worktree is connected to its Local Repository.</param>
@@ -18,6 +19,12 @@ public sealed record WorktreeToDelete(string Path, WorktreeHealth Health, string
     /// Folder that the metadata doesn't list (e.g. when the metadata can't be read).
     /// </summary>
     public WorkspaceRepository? Repository { get; init; }
+
+    /// <summary>
+    /// Whether it's a full clone in the Workspace Folder rather than a worktree. A clone is deleted with its folder, and
+    /// its branches go with it, so they're never offered for deletion.
+    /// </summary>
+    public bool IsClone => Repository?.IsClone == true;
 
     /// <summary>
     /// The worktree's status, or <see langword="null"/> when it couldn't be read (see <see cref="Problem"/>) or the

@@ -86,6 +86,45 @@ public interface IGitWorktreeService
     Task DeleteBranchAsync(string repositoryPath, string branchName, CancellationToken cancellationToken = default);
 
     /// <summary>
+    /// Lists the branches of a repository that isn't cloned yet, and its default branch, by asking the remote at
+    /// <paramref name="url"/> (<c>git ls-remote</c>).
+    /// </summary>
+    /// <exception cref="GitException">The remote can't be read, e.g. it can't be reached or the URL is wrong.</exception>
+    Task<RemoteBranchList> ListRemoteBranchesAsync(string url, CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Clones <paramref name="url"/> into the folder <paramref name="path"/> (<c>git clone --progress</c>), whose parent
+    /// must exist. The clone's remote is <c>origin</c>.
+    /// </summary>
+    /// <param name="progress">Told git's progress lines, e.g. <c>Receiving objects:  40% (4/10)</c>.</param>
+    /// <exception cref="GitException">The clone failed. Git may have left a partial clone behind.</exception>
+    Task CloneAsync(string url, string path, IProgress<string>? progress = null, CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Checks out a branch in a repository's own working directory (<c>git switch</c>): an existing local branch as it
+    /// is, or a new one started from <paramref name="startPoint"/>.
+    /// </summary>
+    /// <param name="startPoint">
+    /// What a new branch starts from, e.g. <c>origin/main</c>, or <see langword="null"/> to check out an existing local
+    /// branch.
+    /// </param>
+    /// <param name="track">Whether a new branch tracks <paramref name="startPoint"/>, e.g. a branch that's on the remote.</param>
+    /// <exception cref="GitCommandException">The branch can't be checked out.</exception>
+    Task SwitchBranchAsync(
+        string repositoryPath,
+        string branchName,
+        string? startPoint = null,
+        bool track = false,
+        CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Checks whether a full clone in a Workspace Folder (rather than a worktree) is still there: it's
+    /// <see cref="WorktreeHealth.Healthy"/> when the folder has a <c>.git</c> folder, and its
+    /// <see cref="WorktreeCheck.RepositoryPath"/> is the clone itself. Reads files only.
+    /// </summary>
+    WorktreeCheck CheckClone(string clonePath);
+
+    /// <summary>
     /// Checks whether a worktree is still connected to its Local Repository, e.g. to detect a repository that was moved
     /// or deleted. Reads files only, so it works when git can't open the worktree.
     /// </summary>

@@ -288,6 +288,106 @@ public sealed class GitWorktreeService(IGitCli git, IGitRepositoryReader reader)
     }
 
     /// <inheritdoc />
+    public async Task<RemoteBranchList> ListRemoteBranchesAsync(string url, CancellationToken cancellationToken = default)
+    {
+        // A leading dash would be read as an option, even after "--" by some transports.
+        if (string.IsNullOrWhiteSpace(url) || url.TrimStart().StartsWith('-'))
+        {
+            throw new GitException($"'{url}' isn't a URL to clone from.");
+        }
+
+        GitCommandResult result = await git.RunAsync(
+            Directory.GetCurrentDirectory(),
+            ["ls-remote", "--symref", "--", url.Trim(), "HEAD", "refs/heads/*"],
+            s_noThrow,
+            cancellationToken).ConfigureAwait(false);
+        if (!result.Succeeded)
+        {
+            throw GitSyncErrors.Classify(GitSyncOperation.Fetch, result);
+        }
+
+        // e.g. "ref: refs/heads/main\tHEAD", then "<sha>\tHEAD" and "<sha>\trefs/heads/main".
+        const string symrefPrefix = "ref: refs/heads/";
+        const string headsPrefix = "refs/heads/";
+        string? defaultBranch = null;
+        var branches = new List<string>();
+        foreach (string line in result.OutputLines)
+        {
+            if (line.StartsWith(symrefPrefix, StringComparison.Ordinal) && line.EndsWith("\tHEAD", StringComparison.Ordinal))
+            {
+                defaultBranch = line[symrefPrefix.Length..^"\tHEAD".Length];
+                continue;
+            }
+
+            string[] parts = line.Split('\t', 2);
+            if (parts.Length == 2 && parts[1].StartsWith(headsPrefix, StringComparison.Ordinal))
+            {
+                branches.Add(parts[1][headsPrefix.Length..]);
+            }
+        }
+
+        branches.Sort(StringComparer.Ordinal);
+        return new RemoteBranchList(defaultBranch, branches);
+    }
+
+    /// <inheritdoc />
+    public async Task CloneAsync(
+        string url,
+        string path,
+        IProgress<string>? progress = null,
+        CancellationToken cancellationToken = default)
+    {
+        if (string.IsNullOrWhiteSpace(url) || url.TrimStart().StartsWith('-'))
+        {
+            throw new GitException($"'{url}' isn't a URL to clone from.");
+        }
+
+        string clone = Path.GetFullPath(path);
+        GitCommandResult result = await git.RunAsync(
+            Path.GetDirectoryName(clone)!,
+            ["clone", "--progress", "--", url.Trim(), clone],
+            new GitCommandOptions
+            {
+                ThrowOnError = false,
+                OnErrorLine = progress is null ? null : line => progress.Report(line.Trim()),
+            },
+            cancellationToken).ConfigureAwait(false);
+        if (!result.Succeeded)
+        {
+            throw GitSyncErrors.Classify(GitSyncOperation.Clone, result);
+        }
+    }
+
+    /// <inheritdoc />
+    public async Task SwitchBranchAsync(
+        string repositoryPath,
+        string branchName,
+        string? startPoint = null,
+        bool track = false,
+        CancellationToken cancellationToken = default)
+    {
+        string[] arguments = startPoint is null
+            ? ["switch", "--no-guess", "--", branchName]
+            : ["switch", track ? "--track" : "--no-track", "-c", branchName, startPoint];
+        await git.RunAsync(repositoryPath, arguments, cancellationToken: cancellationToken).ConfigureAwait(false);
+    }
+
+    /// <inheritdoc />
+    public WorktreeCheck CheckClone(string clonePath)
+    {
+        string clone = Path.TrimEndingDirectorySeparator(Path.GetFullPath(clonePath));
+        if (!Directory.Exists(clone))
+        {
+            return new WorktreeCheck(clone, WorktreeHealth.Missing, null, null);
+        }
+
+        // Its git directory is inside the clone, so watching the clone covers it.
+        return Directory.Exists(Path.Combine(clone, ".git"))
+            ? new WorktreeCheck(clone, WorktreeHealth.Healthy, null, clone)
+            : new WorktreeCheck(clone, WorktreeHealth.NotAWorktree, null, null);
+    }
+
+    /// <inheritdoc />
     public WorktreeCheck CheckWorktree(string worktreePath)
     {
         string worktree = Path.TrimEndingDirectorySeparator(Path.GetFullPath(worktreePath));

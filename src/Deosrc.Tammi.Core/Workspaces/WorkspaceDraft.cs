@@ -136,6 +136,20 @@ public sealed class WorkspaceDraft
         return _existingRepositories.Any(existing => IsSamePath(existing.LocalRepositoryPath, repository.Path));
     }
 
+    /// <summary>
+    /// Whether the Remote-only Repository is cloned into the workspace being edited already.
+    /// </summary>
+    public bool IsExistingRepository(RemoteOnlyRepository repository)
+    {
+        ArgumentNullException.ThrowIfNull(repository);
+        return _existingRepositories.Any(existing => existing.CloneUrl is { } url && IsSameRepository(repository, url));
+    }
+
+    private static bool IsSameRepository(RemoteOnlyRepository repository, string url) =>
+        repository.IntegrationRepositories
+            .SelectMany(integrationRepository => integrationRepository.CloneUrls)
+            .Any(cloneUrl => GitRemoteUrls.IsSameRepository(cloneUrl, url));
+
     private static bool IsSamePath(string a, string b) => PathComparer.Equals(
         Path.TrimEndingDirectorySeparator(a), Path.TrimEndingDirectorySeparator(b));
 
@@ -280,12 +294,28 @@ public sealed class WorkspaceDraft
         FindRepository(repository) is not null || IsExistingRepository(repository);
 
     /// <summary>
+    /// Whether the Remote-only Repository is chosen.
+    /// </summary>
+    public bool ContainsRepository(RemoteOnlyRepository repository) =>
+        FindRepository(repository) is not null || IsExistingRepository(repository);
+
+    /// <summary>
     /// Returns the chosen repository for a catalogue entry, or <see langword="null"/> if it isn't chosen.
     /// </summary>
     public WorkspaceDraftRepository? FindRepository(CatalogueRepository repository)
     {
         ArgumentNullException.ThrowIfNull(repository);
-        return _repositories.Find(chosen => PathComparer.Equals(chosen.Repository.Path, repository.Path));
+        return _repositories.Find(chosen => chosen.Repository is { } local && PathComparer.Equals(local.Path, repository.Path));
+    }
+
+    /// <summary>
+    /// Returns the chosen repository for a Remote-only Repository, or <see langword="null"/> if it isn't chosen.
+    /// </summary>
+    public WorkspaceDraftRepository? FindRepository(RemoteOnlyRepository repository)
+    {
+        ArgumentNullException.ThrowIfNull(repository);
+        return _repositories.Find(chosen =>
+            chosen.RemoteOnlyRepository is { } remoteOnly && remoteOnly.Key == repository.Key);
     }
 
     /// <summary>
@@ -308,23 +338,81 @@ public sealed class WorkspaceDraft
     }
 
     /// <summary>
+    /// Chooses a Remote-only Repository. The user then chooses to clone it outside the workspace (see
+    /// <see cref="ReplaceWithClone"/>) or into it (see <see cref="WorkspaceDraftRepository.ClonesIntoWorkspace"/>).
+    /// </summary>
+    /// <returns>The chosen repository, or <see langword="null"/> if it was chosen already.</returns>
+    public WorkspaceDraftRepository? AddRepository(RemoteOnlyRepository repository)
+    {
+        ArgumentNullException.ThrowIfNull(repository);
+        if (ContainsRepository(repository))
+        {
+            return null;
+        }
+
+        var chosen = new WorkspaceDraftRepository(this, repository);
+        _repositories.Add(chosen);
+        FollowFolderNameSuggestions();
+        return chosen;
+    }
+
+    /// <summary>
+    /// Replaces a chosen Remote-only Repository with its clone, once it's been cloned outside the workspace and is a
+    /// Local Repository, keeping its place, the tasks it was chosen for and the choices the user made for it. Call
+    /// <see cref="WorkspaceDraftRepository.LoadAsync"/> on the result to find its merge target.
+    /// </summary>
+    /// <param name="remoteOnly">The chosen Remote-only Repository.</param>
+    /// <param name="clone">The Local Repository it's now, from the Repository Catalogue.</param>
+    /// <returns>
+    /// The chosen Local Repository, or <see langword="null"/> if <paramref name="remoteOnly"/> isn't chosen (any more).
+    /// </returns>
+    public WorkspaceDraftRepository? ReplaceWithClone(WorkspaceDraftRepository remoteOnly, CatalogueRepository clone)
+    {
+        ArgumentNullException.ThrowIfNull(remoteOnly);
+        ArgumentNullException.ThrowIfNull(clone);
+        int index = _repositories.IndexOf(remoteOnly);
+        if (index < 0 || !remoteOnly.IsRemoteOnly)
+        {
+            return null;
+        }
+
+        if (FindRepository(clone) is not null || IsExistingRepository(clone))
+        {
+            _repositories.RemoveAt(index);
+            FollowFolderNameSuggestions();
+            return FindRepository(clone);
+        }
+
+        var chosen = new WorkspaceDraftRepository(this, clone);
+        chosen.TakeChoicesFrom(remoteOnly);
+        _repositories[index] = chosen;
+        FollowFolderNameSuggestions();
+        return chosen;
+    }
+
+    /// <summary>
     /// Chooses the repositories the tasks belong to (see <see cref="TaskInfo.RepositoryUrl"/>), and removes those it
     /// chose for tasks that are no longer chosen. Call it when the repository step is shown.
     /// </summary>
     /// <remarks>
     /// <para>
     /// A task's repository is the Local Repository with a remote matching its URL. When several clones match, the one
-    /// whose fetched remote matches is preferred. Nothing is added when one of them is already chosen.
+    /// whose fetched remote matches is preferred. Nothing is added when one of them is already chosen. A task whose
+    /// repository has no clone yet chooses the Remote-only Repository with a clone URL matching its URL.
     /// </para>
     /// <para>
     /// Each task's repository is chosen only once, so a repository the user removes stays removed.
     /// </para>
     /// </remarks>
-    /// <param name="catalogue">The Repository Catalogue's repositories.</param>
+    /// <param name="catalogue">The Repository Catalogue's Local Repositories.</param>
+    /// <param name="remoteOnly">The Repository Catalogue's Remote-only Repositories.</param>
     /// <returns>The repositories it chose, so their merge targets can be loaded.</returns>
-    public IReadOnlyList<WorkspaceDraftRepository> ChooseTaskRepositories(IReadOnlyList<CatalogueRepository> catalogue)
+    public IReadOnlyList<WorkspaceDraftRepository> ChooseTaskRepositories(
+        IReadOnlyList<CatalogueRepository> catalogue,
+        IReadOnlyList<RemoteOnlyRepository>? remoteOnly = null)
     {
         ArgumentNullException.ThrowIfNull(catalogue);
+        remoteOnly ??= [];
 
         // Repositories chosen only for tasks that have since been removed.
         _tasksWithRepositoriesChosen.RemoveWhere(task => !ContainsTask(task));
@@ -347,7 +435,8 @@ public sealed class WorkspaceDraft
                 continue;
             }
 
-            if (_repositories.Find(chosen => matches.Exists(match => PathComparer.Equals(match.Path, chosen.Repository.Path)))
+            if (_repositories.Find(chosen => chosen.Repository is { } local
+                    && matches.Exists(match => PathComparer.Equals(match.Path, local.Path)))
                 is { } alreadyChosen)
             {
                 if (alreadyChosen.ChosenForTasks.Count > 0)
@@ -360,6 +449,11 @@ public sealed class WorkspaceDraft
 
             if (matches.Count == 0)
             {
+                if (ChooseRemoteOnlyRepository(task.Reference, url.ToString(), remoteOnly) is { } chosenRemoteOnly)
+                {
+                    added.Add(chosenRemoteOnly);
+                }
+
                 continue;
             }
 
@@ -382,13 +476,64 @@ public sealed class WorkspaceDraft
     }
 
     /// <summary>
+    /// Chooses the Remote-only Repository a task belongs to, if there's one and it isn't chosen already.
+    /// </summary>
+    /// <returns>The repository it chose, or <see langword="null"/>.</returns>
+    private WorkspaceDraftRepository? ChooseRemoteOnlyRepository(
+        TaskReference task,
+        string url,
+        IReadOnlyList<RemoteOnlyRepository> remoteOnly)
+    {
+        if (remoteOnly.FirstOrDefault(repository => IsSameRepository(repository, url)) is not { } match
+            || IsExistingRepository(match))
+        {
+            return null;
+        }
+
+        if (FindRepository(match) is { } alreadyChosen)
+        {
+            if (alreadyChosen.ChosenForTasks.Count > 0)
+            {
+                alreadyChosen.AddChosenForTask(task);
+            }
+
+            return null;
+        }
+
+        var chosen = new WorkspaceDraftRepository(this, match);
+        chosen.AddChosenForTask(task);
+        _repositories.Add(chosen);
+        return chosen;
+    }
+
+    /// <summary>
     /// Removes a chosen repository.
     /// </summary>
     /// <returns>Whether it was chosen.</returns>
     public bool RemoveRepository(CatalogueRepository repository)
     {
         ArgumentNullException.ThrowIfNull(repository);
-        if (_repositories.RemoveAll(chosen => PathComparer.Equals(chosen.Repository.Path, repository.Path)) == 0)
+        return FindRepository(repository) is { } chosen && RemoveRepository(chosen);
+    }
+
+    /// <summary>
+    /// Removes a chosen Remote-only Repository.
+    /// </summary>
+    /// <returns>Whether it was chosen.</returns>
+    public bool RemoveRepository(RemoteOnlyRepository repository)
+    {
+        ArgumentNullException.ThrowIfNull(repository);
+        return FindRepository(repository) is { } chosen && RemoveRepository(chosen);
+    }
+
+    /// <summary>
+    /// Removes a chosen repository.
+    /// </summary>
+    /// <returns>Whether it was chosen.</returns>
+    public bool RemoveRepository(WorkspaceDraftRepository repository)
+    {
+        ArgumentNullException.ThrowIfNull(repository);
+        if (!_repositories.Remove(repository))
         {
             return false;
         }
@@ -412,6 +557,7 @@ public sealed class WorkspaceDraft
         && _repositories.TrueForAll(repository =>
             repository.FolderNameProblem is null
             && repository.BranchNameProblem is null
+            && repository.CloneProblem is null
             && !repository.IsLoading
             && repository.MergeTarget.Trim().Length > 0);
 
@@ -541,7 +687,7 @@ public sealed class WorkspaceDraft
             .. _existingRepositories.Select(repository => (
                 repository.FolderName, (string?)null, (string?)repository.FolderName)),
             .. _repositories.Select(repository => (
-                repository.Repository.Name,
+                repository.Name,
                 repository.Owner,
                 repository.IsFolderNameEdited ? repository.FolderName.Trim() : null)),
         ]);

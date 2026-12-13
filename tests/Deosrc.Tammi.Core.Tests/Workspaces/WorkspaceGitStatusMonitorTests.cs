@@ -65,6 +65,34 @@ public sealed class WorkspaceGitStatusMonitorTests : IDisposable
     }
 
     [Fact]
+    public async Task Start_CloneInTheWorkspace_IsHealthyAndWatchedAsAWhole()
+    {
+        string remote = await _repos.CreateRemoteAsync("api");
+        string clone = Path.Combine(WorkspaceFolder, "api");
+        Directory.CreateDirectory(WorkspaceFolder);
+        await _worktrees.CloneAsync(remote, clone, cancellationToken: CancellationToken);
+        await _worktrees.SwitchBranchAsync(clone, "task-1", "origin/main", cancellationToken: CancellationToken);
+        var workspace = new Workspace
+        {
+            Id = Workspace.NewId(),
+            Name = "Workspace",
+            Folder = WorkspaceFolder,
+            Repositories = [new WorkspaceRepository("api", clone, "task-1", "origin/main") { CloneUrl = remote }],
+        };
+        var monitor = CreateMonitor(workspace);
+
+        await WaitForAsync(monitor, () => monitor.Repositories[0].IsLoaded, monitor.Start);
+
+        var repository = monitor.Repositories[0];
+        Assert.Equal(WorktreeHealth.Healthy, repository.Health);
+        Assert.False(repository.IsBroken);
+        Assert.Equal("task-1", repository.Status?.Branch);
+        // Its git data is inside it, and nothing outside it is watched.
+        Assert.Equal([clone], _watchService.WatchedFolders);
+        Assert.True(_watchService.OptionsFor(clone).IncludeSubdirectories);
+    }
+
+    [Fact]
     public async Task FileChange_ReadsThatRepositoryAgain()
     {
         var workspace = await CreateWorkspaceAsync("api");

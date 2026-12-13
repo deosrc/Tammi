@@ -143,6 +143,7 @@ public static class ServiceCollectionExtensions
         services.AddSingleton<WorkspaceEditor>();
         services.AddSingleton<IRepositoryCatalogue, RepositoryCatalogue>();
         services.AddSingleton<RepositoryCloner>();
+        services.AddSingleton<RepositoryPickerClones>();
         return services;
     }
 }

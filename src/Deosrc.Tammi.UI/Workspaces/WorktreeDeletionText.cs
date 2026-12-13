@@ -11,13 +11,23 @@ internal static class WorktreeDeletionText
     /// <summary>
     /// What deleting the workspace removes, as a sentence.
     /// </summary>
-    public static string DescribeRemoval(WorkspaceDeletionPlan plan) => plan.Worktrees.Count switch
+    public static string DescribeRemoval(WorkspaceDeletionPlan plan)
     {
-        0 => $"This deletes the workspace folder '{plan.Folder}'.",
-        1 => $"This deletes the workspace folder '{plan.Folder}' and removes its worktree from its local repository.",
-        var count => $"This deletes the workspace folder '{plan.Folder}' and removes its {count} worktrees from their "
-            + "local repositories.",
-    };
+        // A clone in the workspace goes with the folder, branches and all.
+        int clones = plan.Worktrees.Count(worktree => worktree.IsClone);
+        string folder = clones switch
+        {
+            0 => $"This deletes the workspace folder '{plan.Folder}'",
+            1 => $"This deletes the workspace folder '{plan.Folder}', with the repository cloned into it,",
+            _ => $"This deletes the workspace folder '{plan.Folder}', with the {clones} repositories cloned into it,",
+        };
+        return (plan.Worktrees.Count - clones) switch
+        {
+            0 => clones == 0 ? folder + "." : folder.TrimEnd(',') + ".",
+            1 => $"{folder} and removes its worktree from its local repository.",
+            var count => $"{folder} and removes its {count} worktrees from their local repositories.",
+        };
+    }
 
     /// <summary>
     /// The work in a worktree that would be lost, e.g. "2 uncommitted changes · 1 unpushed commit".

@@ -34,7 +34,7 @@ with a view of their git state, AI agents working on the tasks, and shortcuts in
 | **Repository Source** | Where catalogue entries come from: an integration (e.g. GitHub), a local repository added manually, or a **Monitored Folder**. |
 | **Monitored Folder** | A local folder (where repositories are usually cloned) that Tammi scans for git repositories. |
 | **Local Repository** | A catalogue repository with a clone on disk, outside any workspace. Workspaces create their worktrees from it. |
-| **Remote-only Repository** | A catalogue repository known only through an integration, with no clone on disk yet. It must be cloned, which makes it a Local Repository, before it can be added to a workspace. |
+| **Remote-only Repository** | A catalogue repository known only through an integration, with no clone on disk yet. It's cloned to add it to a workspace: outside the workspace, which makes it a Local Repository, or into the Workspace Folder for a one-off change. |
 | **Workspace Worktree** | A `git worktree` of a Local Repository, created inside the Workspace Folder. This is how a repository is included in a workspace. |
 | **Git Graph** | A repository's (or submodule's) commits drawn as lanes, with their branches and tags, shown as a main area tab in the Workspace View. |
 | **Repositories Tab** | The fixed tab next to Home. It lists the Repository Catalogue, each repository once, with the integration(s) it's part of (none for a clone no integration lists). A Local Repository has its git state (branch, changes, ahead, behind and workspace count) and opens its Git Graph in a tab without a workspace. That graph always shows everything, so it has no workspace branch toggle. Remote-only Repositories are listed too, marked as remote, when the **Also show remote-only** switch beside the name filter is on (it's off by default, and adds them rather than showing only them): they have no git state and don't open a Git Graph, but each has a **Clone…** button (see [Cloning a Remote-only Repository](#repositories-on-disk)). Integrations whose repositories couldn't be read are listed above the table. While anything is still being gathered, a progress bar shows under the header, and rows appear as they're found: the Local Repositories once the local sources are scanned, each git state as it's read, and integration details and Remote-only Repositories as each integration is read. |
@@ -108,14 +108,27 @@ with a view of their git state, AI agents working on the tasks, and shortcuts in
    - The parent folder defaults to the **Default Workspace Parent Folder** app setting. It must be a full path. It
      doesn't need to exist yet: it's created with the workspace.
    - The Workspace Folder must not already exist, as a folder or a file.
-3. **Select repositories** from the Repository Catalogue.
+3. **Select repositories** from the Repository Catalogue. It lists the Local Repositories and the Remote-only
+   Repositories together, in name order, each repository once. Remote-only Repositories are marked Remote. The filter
+   matches a Local Repository's path, or a Remote-only Repository's owner and name.
    - **Local Repository:** Tammi creates a Workspace Worktree for it in the Workspace Folder.
-   - **Remote-only Repository:** Tammi first guides the user through cloning it to a local folder.
-     This turns it into a Local Repository, and Tammi then creates the worktree as normal. The clone
-     lives outside the workspace, so other workspaces can reuse it.
-   - The clone defaults to `<Monitored Folder>/<repo>`, so Tammi finds it automatically. If there are
-     several Monitored Folders, the user picks one. The user can choose any other folder instead, and
-     the clone is then added as a manually added local repository.
+   - **Remote-only Repository:** once it's chosen, the user picks one of two options for it. The workspace can't be
+     created until they have.
+     - **Clone outside the workspace:** the clone form of the Repositories Tab (see
+       [Cloning a Remote-only Repository](#repositories-on-disk)) is shown in place of the repository step: a Monitored
+       Folder (the first by default) or a folder the user browses to, the folder name, and SSH (the default) or HTTPS.
+       The clone becomes a Local Repository, so other workspaces can reuse it. A clone outside the Monitored Folders is
+       added as a manually added local repository. It then takes the Remote-only Repository's place among the chosen
+       repositories, keeping the tasks it was chosen for and the folder name and branch the user entered, and Tammi
+       creates its Workspace Worktree as normal. The clone is made straight away, not when the workspace is created, so
+       it's kept if the workspace isn't created. It carries on if the user leaves the flow, and the form or the cloned
+       repository is still shown when they come back.
+     - **Clone into the workspace:** a full clone at `<Workspace Folder>/<folder name>`, for a one-off change. It has a
+       folder name, SSH (the default) or HTTPS, a merge target and a branch, like a worktree. Its merge target is
+       chosen from the remote's branches, which Tammi asks the remote for (`git ls-remote`), and defaults to the remote's
+       default branch (e.g. `origin/main`). It belongs to that workspace only: it isn't added to the Repository
+       Catalogue, and it's deleted with the workspace. The user can still choose to clone it outside the workspace
+       instead.
    - **Task repositories are chosen automatically.** A task that belongs to a repository (e.g. a GitHub issue) chooses
      the Local Repository with a remote matching that repository's URL. URLs are compared by host and path, ignoring
      case, the scheme, the user, the port and a trailing `.git`, so HTTPS and SSH remotes both match. When several
@@ -124,20 +137,26 @@ with a view of their git state, AI agents working on the tasks, and shortcuts in
      - It happens when the repository step opens, once for each task: a repository the user removes isn't chosen
        again. A repository that's already chosen isn't chosen twice.
      - Removing a task removes the repositories that were chosen only for it.
-     - A task whose repository has no clone yet chooses nothing. (Offering to clone it is part of Remote-only
-       Repositories.)
+     - A task whose repository has no clone yet chooses its Remote-only Repository: the one with a clone URL matching
+       the task's repository, compared in the same way. The user then chooses where to clone it.
    - Choosing a repository fetches it, to find the remote's default branch (see [Branches](#repositories-on-disk)).
      A repository that can't be fetched still offers the branches fetched before, and one with no remotes needs its
      merge target chosen.
    - A workspace can be created without repositories.
 4. **Create the workspace.** Tammi checks everything first (the Workspace Folder is still free, the branch names are
    valid, each merge target exists, the folder names are valid and
-   different), so nothing is created when a check fails. It then creates the Workspace Folder (and its parent
-   folders), fetches each repository again and creates its worktree and submodules, and writes the metadata and index
+   different, and each repository to clone into the workspace can be read from its remote, has the merge target as one
+   of its branches and isn't cloned twice), so nothing is created or cloned when a check fails. It then creates the
+   Workspace Folder (and its parent folders), fetches each repository again and creates its worktree and submodules,
+   or clones it into the Workspace Folder and checks out its branch and submodules, and writes the metadata and index
    entry last, showing each step as it goes.
    - A repository that can't be fetched now is still created, from the last fetched base, with a warning.
+   - A clone in the workspace checks out its branch as a worktree does: the remote's default branch as the clone has
+     it, a branch that's only on the remote as a local branch that tracks it, and any other as a new branch from the
+     merge target that doesn't track it.
    - If a step fails, or the user cancels (or leaves the page), Tammi removes everything it created: the worktrees,
-     their new branches, the Workspace Folder and any parent folders it created that are still empty. Anything it
+     their new branches, the clones in the workspace, the Workspace Folder and any parent folders it created that are
+     still empty. Anything it
      couldn't remove is listed. Since the metadata is written last, a workspace that's only partly created is never
      listed on Home.
    - Once it's created, Tammi starts the agent chosen in Settings → Agents for new workspaces (none by default), in
@@ -155,10 +174,14 @@ with a view of their git state, AI agents working on the tasks, and shortcuts in
                                     and the workspace context file for agents
     <repo>/                         Workspace Worktree of <clone folder>/<repo>
     <another repo>/                 Workspace Worktree of another Local Repository
+    <remote-only repo>/             Full clone of a Remote-only Repository, for this workspace only
 ```
 
-Workspaces never hold full clones. Each repository in a workspace is a worktree of a Local Repository,
-so several workspaces can work on the same repository at once without cloning it again.
+Workspaces hold full clones only of Remote-only Repositories the user chose to clone into the workspace, for a one-off
+change. Every other repository in a workspace is a worktree of a Local Repository, so several workspaces can work on
+the same repository at once without cloning it again. A clone in a workspace isn't in the Repository Catalogue (the
+catalogue's scan skips Workspace Folders), so the repository is still a Remote-only Repository, and it's deleted with
+the workspace.
 
 **Finding Local Repositories.** The catalogue's Local Repositories come from the Monitored Folders and the manually
 added local repositories in the Repositories settings. A repository found by both, or in two overlapping Monitored Folders, is
@@ -196,7 +219,8 @@ ignoring case, the scheme, the user, the port and a trailing `.git`, so HTTPS an
   repositories from the last scan are kept, so they don't disappear and come back.
 
 **Cloning a Remote-only Repository.** Each Remote-only Repository on the Repositories Tab has a **Clone…** button,
-which shows the clone form in place of the list. The form is built to be reused when a workspace is created.
+which shows the clone form in place of the list. The same form clones a Remote-only Repository outside the workspace
+when a workspace is created or edited (see [Select repositories](#core-flow-creating-a-workspace)).
 - **Parent folder:** one of the Monitored Folders (the first by default), or any folder the user browses to. It must be
   a full path, and needn't exist yet: it's created with the clone. With no Monitored Folders, the user browses to one.
 - **Folder name:** the repository's name by default, checked as a Workspace Folder's name is.
@@ -221,7 +245,8 @@ same way, and is repaired the same way.
 
 **Metadata.** Each workspace describes itself in `.tammi/workspace.json`: an ID that never changes, its name, its
 tasks (source and key) and, for each repository, the worktree's folder name, the Local Repository's path, the branch
-and the base it was created from. The file doesn't hold the Workspace Folder's own path, so a moved workspace still
+and the base it was created from. A clone in the workspace has the URL it was cloned from instead of a Local
+Repository's path: its path is its folder in the Workspace Folder. The file doesn't hold the Workspace Folder's own path, so a moved workspace still
 reads correctly. The app's data folder keeps only an index of known workspaces (`workspaces.json`: each one's ID,
 name and folder), which Home uses to list workspaces.
 - Both files are versioned and migrated like `settings.json`.
@@ -277,34 +302,41 @@ repositories…**, a flow of two steps that reuse the Create Workspace steps for
 1. **Tasks.** The workspace's tasks are chosen already. The user adds or removes tasks as when creating a workspace.
    Tasks the workspace has don't choose repositories again; tasks added now do, as in the repository step.
 2. **Repositories.** The workspace's repositories are listed as already in it: they can't be removed or chosen again,
-   and their folder names are taken. The user chooses more Local Repositories, each with a folder name and merge target.
+   and their folder names are taken. A Remote-only Repository already cloned into the workspace counts as in it. The
+   user chooses more repositories, each with a folder name and merge target. A Remote-only Repository offers both
+   options, cloning it outside the workspace or into it, as when the workspace is created.
    They get the workspace's own branch unless they choose their own, as when it's created. The default can't be changed once the workspace has repositories. A workspace with
    none chooses the branch as when it's created.
-- Tammi checks everything first, as when creating a workspace (plus that each new worktree's folder doesn't exist in
-  the Workspace Folder, and that the branch doesn't exist in the added repositories), then fetches each added
-  repository and creates its worktree and submodules. The metadata (tasks and repositories) is written last. If a step
-  fails or the user cancels, the added worktrees and their new branches are removed, and the metadata stays as it was.
+- Tammi checks everything first, as when creating a workspace (plus that each new worktree's or clone's folder doesn't
+  exist in the Workspace Folder, and that the branch doesn't exist in the added repositories), so nothing is cloned when
+  a check fails. It then fetches each added repository and creates its worktree and submodules, or clones it into the
+  Workspace Folder. The metadata (tasks and repositories) is written last. If a step fails or the user cancels, the
+  added worktrees and their new branches, and the added clones, are removed, and the metadata stays as it was.
 - The workspace's name and Workspace Folder don't change. The workspace context file is written again with the new tasks
   and repositories. Removing a repository from a workspace isn't part of editing: delete the workspace instead.
 
 **Deleting a workspace.** The Workspace View and the details tab of a workspace that can't be read both offer it.
-1. Tammi checks what would be lost and always asks the user to confirm. It lists the worktrees with uncommitted changes
-   or unpushed commits (including inside their submodules), and anything else in the Workspace Folder that isn't a
-   Workspace Worktree or `.tammi/` (e.g. files an agent wrote, or a full clone), since it's deleted with the folder. A
-   worktree whose Local Repository is missing can't be checked, so it's listed too.
-2. Tammi removes each Workspace Worktree (`git worktree remove`), then the Workspace Folder, then the workspace's index
-   entry. If a worktree has new changes, or something new appears in the folder, since the user confirmed, it stops
+1. Tammi checks what would be lost and always asks the user to confirm. It lists the worktrees, and the clones in the
+   workspace, with uncommitted changes or unpushed commits (including inside their submodules), and anything else in
+   the Workspace Folder that isn't a Workspace Worktree, a clone the metadata lists, or `.tammi/` (e.g. files an agent
+   wrote, or a full clone Tammi didn't make), since it's deleted with the folder. A worktree whose Local Repository is
+   missing can't be checked, so it's listed too.
+2. Tammi removes each Workspace Worktree (`git worktree remove`) and deletes each clone in the workspace, then the
+   Workspace Folder, then the workspace's index entry. If a worktree has new changes, or something new appears in the folder, since the user confirmed, it stops
    and the user checks again. Links in the folder are deleted without what they point at. `.tammi/` is deleted last,
    so a folder that's only partly deleted is still the workspace and can be deleted again. A worktree whose folder
-   is already gone is only unregistered, and one git no longer lists (e.g. after `git worktree prune`) is skipped.
-3. Tammi offers to delete the workspace branches from the Local Repositories. Branches that are merged or pushed are
+   is already gone is only unregistered, and one git no longer lists (e.g. after `git worktree prune`) is skipped. A
+   clone whose folder is already gone is skipped.
+3. Tammi offers to delete the workspace branches from the Local Repositories. A clone's branches went with it, so
+   they're never offered. Branches that are merged or pushed are
    selected for deletion by default. Others are kept unless the user selects them. Other branches are never offered.
    - **Merged** means the branch's tip is reachable from its merge target (e.g. `origin/main`). Squash and rebase
      merges aren't detected.
    - **Pushed** means every commit on the branch is on a remote-tracking branch, as for unpushed commits on Home.
 - **A workspace whose metadata can't be read** is deleted the same way. Worktrees are always created directly in the
   Workspace Folder, so Tammi finds them by looking at its folders. Their checked-out branches are offered, but not
-  selected, because without the metadata Tammi can't tell they're the workspace's own.
+  selected, because without the metadata Tammi can't tell they're the workspace's own. A clone in the workspace can't
+  be told from any other full clone without the metadata, so it's listed as other content.
 - **A workspace whose folder is missing, or now holds a different workspace,** only has its index entry removed. The
   folder isn't this workspace's to delete.
 

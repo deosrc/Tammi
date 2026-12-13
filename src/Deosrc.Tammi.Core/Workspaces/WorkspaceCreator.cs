@@ -7,12 +7,13 @@ namespace Deosrc.Tammi.Core.Workspaces;
 
 /// <summary>
 /// Creates a workspace on disk: the Workspace Folder, a Workspace Worktree of each repository on a new branch (with its
-/// submodules), and the <c>.tammi/</c> metadata, then adds it to the index so it's listed on Home.
+/// submodules), or a clone in the Workspace Folder of each Remote-only Repository to clone into it, and the
+/// <c>.tammi/</c> metadata, then adds it to the index so it's listed on Home.
 /// </summary>
 /// <remarks>
-/// Everything is checked before anything is created. If a step then fails, or creation is cancelled, everything
-/// created so far is removed again: the worktrees, their new branches, the Workspace Folder and any parent folders it
-/// created. The metadata is written last, so a workspace that's only partly created is never listed.
+/// Everything is checked before anything is created or cloned. If a step then fails, or creation is cancelled,
+/// everything created so far is removed again: the worktrees, their new branches, the clones, the Workspace Folder and
+/// any parent folders it created. The metadata is written last, so a workspace that's only partly created is never listed.
 /// </remarks>
 public sealed class WorkspaceCreator(
     IWorkspaceStore store,
