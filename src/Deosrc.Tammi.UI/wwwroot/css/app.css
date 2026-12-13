@@ -452,6 +452,25 @@ fluent-link {
   gap: var(--space-2);
 }
 
+/* The clone of a Remote-only Repository, on the Repositories tab: the parent folder's select or field, with the
+   button to browse for another folder beside it. */
+.repository-clone-parent {
+  display: flex;
+  align-items: flex-end;
+  gap: var(--space-2);
+}
+
+.repository-clone-parent > :first-child {
+  flex: 1;
+  min-width: 0;
+}
+
+.repository-clone-progress p {
+  margin: var(--space-1) 0 0;
+  color: var(--color-text-muted);
+  overflow-wrap: anywhere;
+}
+
 /* The Delete Workspace flow, shown in the workspace's tab. */
 .delete-workspace {
   display: flex;

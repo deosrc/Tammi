@@ -24,6 +24,33 @@ public static class GitRemoteUrls
     }
 
     /// <summary>
+    /// Whether a remote URL is an HTTP or HTTPS URL, e.g. <c>https://github.com/acme/api.git</c>. Any other URL with a
+    /// host, e.g. <c>git@github.com:acme/api.git</c> or <c>ssh://git@github.com/acme/api</c>, is cloned over SSH.
+    /// </summary>
+    public static bool IsHttp(string? url) =>
+        !string.IsNullOrWhiteSpace(url)
+        && (url.TrimStart().StartsWith("https://", StringComparison.OrdinalIgnoreCase)
+            || url.TrimStart().StartsWith("http://", StringComparison.OrdinalIgnoreCase));
+
+    /// <summary>
+    /// Whether a remote URL is an SSH URL: <c>ssh://[user@]host/path</c> or git's scp-like
+    /// <c>[user@]host:path</c>, e.g. <c>git@github.com:acme/api.git</c>.
+    /// </summary>
+    public static bool IsSsh(string? url)
+    {
+        if (string.IsNullOrWhiteSpace(url) || Normalise(url) is null)
+        {
+            return false;
+        }
+
+        url = url.Trim();
+        int scheme = url.IndexOf("://", StringComparison.Ordinal);
+        return scheme < 0
+            || url[..scheme].Equals("ssh", StringComparison.OrdinalIgnoreCase)
+            || url[..scheme].Equals("git+ssh", StringComparison.OrdinalIgnoreCase);
+    }
+
+    /// <summary>
     /// Whether a remote URL points at the repository at <paramref name="repositoryUrl"/> (e.g. its web page or another
     /// clone URL). The host and path are compared, ignoring case, the scheme, user, port and a trailing <c>.git</c>, so
     /// <c>git@github.com:acme/api.git</c> matches <c>https://github.com/acme/api</c>.

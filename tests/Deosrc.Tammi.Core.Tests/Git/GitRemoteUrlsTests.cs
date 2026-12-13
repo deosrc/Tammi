@@ -85,4 +85,18 @@ public sealed class GitRemoteUrlsTests
     {
         Assert.False(GitRemoteUrls.TryGetHostAndPath(url, out _, out _));
     }
+
+    [Theory]
+    [InlineData("git@github.com:acme/api.git", true, false)]
+    [InlineData("ssh://git@github.com/acme/api.git", true, false)]
+    [InlineData("https://github.com/acme/api.git", false, true)]
+    [InlineData("http://example.com/acme/api.git", false, true)]
+    [InlineData("/srv/git/acme/api.git", false, false)]
+    [InlineData("file:///srv/git/acme/api.git", false, false)]
+    [InlineData(null, false, false)]
+    public void IsSshAndIsHttp_TellTheProtocolOfAUrl(string? url, bool ssh, bool http)
+    {
+        Assert.Equal(ssh, GitRemoteUrls.IsSsh(url));
+        Assert.Equal(http, GitRemoteUrls.IsHttp(url));
+    }
 }

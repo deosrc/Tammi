@@ -1,5 +1,6 @@
 using Deosrc.Tammi.Core.Catalogue;
 using Deosrc.Tammi.Core.Git;
+using Deosrc.Tammi.Core.Settings;
 using Deosrc.Tammi.Core.Workspaces;
 
 namespace Deosrc.Tammi.UI.Workspaces;
@@ -18,6 +19,8 @@ public sealed class RepositoryListState : IDisposable
     private const int MaxParallelReads = 4;
 
     private readonly IRepositoryCatalogue _catalogue;
+    private readonly RepositoryCloner _cloner;
+    private readonly ISettingsStore _settings;
     private readonly IGitRepositoryReader _reader;
     private readonly IWorkspaceStore _workspaces;
     private readonly Lock _lock = new();
@@ -32,9 +35,16 @@ public sealed class RepositoryListState : IDisposable
     private int _pendingReads;
     private IReadOnlyDictionary<string, string> _integrationNames = new Dictionary<string, string>();
 
-    public RepositoryListState(IRepositoryCatalogue catalogue, IGitRepositoryReader reader, IWorkspaceStore workspaces)
+    public RepositoryListState(
+        IRepositoryCatalogue catalogue,
+        IGitRepositoryReader reader,
+        IWorkspaceStore workspaces,
+        RepositoryCloner cloner,
+        ISettingsStore settings)
     {
         _catalogue = catalogue;
+        _cloner = cloner;
+        _settings = settings;
         _reader = reader;
         _workspaces = workspaces;
         _catalogue.Changed += OnCatalogueChanged;
@@ -66,6 +76,40 @@ public sealed class RepositoryListState : IDisposable
     /// turns it on, and kept here, like <see cref="Filter"/>, so it's still set when the user comes back to the tab.
     /// </summary>
     public bool IncludeRemoteOnly { get; set; }
+
+    /// <summary>
+    /// The clone of a Remote-only Repository the Repositories page shows instead of the list, or the one just made, or
+    /// <see langword="null"/>. It's kept here, so a clone carries on while the user is on another tab.
+    /// </summary>
+    public RepositoryCloneSession? CloneSession { get; private set; }
+
+    /// <summary>
+    /// Starts choosing how to clone <paramref name="repository"/>, unless a clone is running.
+    /// </summary>
+    public void StartClone(RemoteOnlyRepository repository)
+    {
+        if (CloneSession is { IsCloning: true })
+        {
+            return;
+        }
+
+        CloneSession = new RepositoryCloneSession(repository, _settings.Current.Git, _cloner);
+        Changed?.Invoke();
+    }
+
+    /// <summary>
+    /// Closes the clone's form, or its result, unless the clone is running.
+    /// </summary>
+    public void CloseClone()
+    {
+        if (CloneSession is { IsCloning: true })
+        {
+            return;
+        }
+
+        CloneSession = null;
+        Changed?.Invoke();
+    }
 
     /// <summary>
     /// Whether anything is still being gathered: the catalogue is being scanned (its local sources or its
