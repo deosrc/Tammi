@@ -1,179 +1,251 @@
-@* Step 3 of the Create Workspace flow: choose Local Repositories from the Repository Catalogue, with each worktree's
-   folder name, merge target and branch, and the default branch for all of them. *@
+@* Step 3 of the Create Workspace flow: choose repositories from the Repository Catalogue, with each worktree's folder
+   name, merge target and branch, and the default branch for all of them. A Remote-only Repository is cloned outside
+   the workspace, with the clone form shown in place of the picker, or into the workspace when it's created. *@
 @implements IDisposable
 @using Deosrc.Tammi.Core.Catalogue
 @using Deosrc.Tammi.Core.Git
 @inject IRepositoryCatalogue Catalogue
 @inject IGitWorktreeService Worktrees
+@inject RepositoryPickerClones Clones
 
-<div class="repository-picker">
-    <section class="repository-picker-catalogue" aria-labelledby="catalogue-heading">
-        <h3 id="catalogue-heading">Repository Catalogue</h3>
-        <FluentTextInput Class="repository-filter" TextInputType="TextInputType.Search" aria-label="Filter repositories"
-                         AutoComplete="off" Immediate="true" Width="100%" Placeholder="Filter by name or folder"
-                         @bind-Value="_filter" />
-
-        @if (_snapshot is null)
-        {
-            <p class="placeholder">Finding repositories…</p>
-        }
-        else if (_snapshot.Repositories.Count == 0)
-        {
-            <p class="placeholder">
-                No local repositories found. Add a Monitored Folder or a repository in
-                <FluentLink Href="@AppRoutes.SettingsRepositories">Settings › Repositories</FluentLink>.
-            </p>
-        }
-        else if (FilteredRepositories.Count == 0)
-        {
-            <p class="placeholder">No repositories match.</p>
-        }
-        else
-        {
-            <ul class="task-list">
-                @foreach (var repository in FilteredRepositories)
-                {
-                    var chosen = Draft.ContainsRepository(repository);
-                    @* The whole card toggles the repository, unless it's already in the workspace, so the checkbox ignores
-                       the mouse, which reaches the card instead. It still works with the keyboard. *@
-                    <CardListItem @key="repository.Path" Chosen="chosen"
-                                  OnClick="() => Draft.IsExistingRepository(repository) ? Task.CompletedTask : Toggle(repository)">
-                        <FluentCheckbox Class="task-checkbox" title="@repository.Path" Value="chosen"
-                                        Disabled="@Draft.IsExistingRepository(repository)"
-                                        ValueChanged="_ => Toggle(repository)">
-                            <span class="task-choice-text">
-                                <span class="repository-name">@repository.Name</span>
-                                <span class="task-title repository-path">@DisplayPath(repository)</span>
-                                @if (Draft.IsExistingRepository(repository))
-                                {
-                                    <FluentBadge Appearance="BadgeAppearance.Tint">In the workspace</FluentBadge>
-                                }
-                            </span>
-                        </FluentCheckbox>
-                    </CardListItem>
-                }
-            </ul>
-        }
-        @if (Catalogue.IsScanning && _snapshot is not null)
-        {
-            <p class="settings-help">Scanning for repositories…</p>
-        }
+@if (_clone.Session is { } cloneSession)
+{
+    <section class="repository-picker-clone" aria-labelledby="clone-heading">
+        <h3 id="clone-heading">Clone @cloneSession.Repository.FullName outside the workspace</h3>
+        <p class="settings-help settings-intro">
+            Clones the repository to a folder on this computer, making it a Local Repository that other workspaces can use
+            too. This workspace then gets a worktree of it, as for any Local Repository.
+        </p>
+        <RepositoryCloneForm Session="cloneSession" OnCancel="_clone.Close" />
     </section>
+}
+else
+{
+    <div class="repository-picker">
+        <section class="repository-picker-catalogue" aria-labelledby="catalogue-heading">
+            <h3 id="catalogue-heading">Repository Catalogue</h3>
+            <FluentTextInput Class="repository-filter" TextInputType="TextInputType.Search" aria-label="Filter repositories"
+                             AutoComplete="off" Immediate="true" Width="100%" Placeholder="Filter by name or folder"
+                             @bind-Value="_filter" />
 
-    <section class="repository-picker-chosen" aria-labelledby="chosen-repositories-heading">
-        <h3 id="chosen-repositories-heading">
-            @(Draft.IsEditing ? "Repositories to add" : "Chosen repositories") (@Draft.Repositories.Count)
-        </h3>
-        <div class="settings-field-group">
-            <FluentTextInput Label="Default branch" AutoComplete="off" Spellcheck="false" Width="100%" Immediate="true"
-                             Disabled="@Draft.IsBranchFixed" Value="@Draft.BranchName" ValueChanged="OnBranchChanged"
-                             MessageCondition="FluentFieldCondition.Always"
-                             MessageState="@(BranchProblem is null ? null : MessageState.Error)"
-                             Message="@(BranchProblem
-                                 ?? (Draft.IsBranchFixed
-                                     ? "The workspace's branch. Added repositories use it unless you change their branch."
-                                     : "Each repository uses it, unless you change its branch. " + (Draft.IsBranchNameEdited ? null : Draft.Tasks.Count == 1
-                                         ? "Suggested from the task."
-                                         : "Suggested from the workspace's name.")))" />
-        </div>
-        @if (Draft.ExistingRepositories.Count > 0)
-        {
-            <p class="settings-help">
-                Already in the workspace: @string.Join(", ", Draft.ExistingRepositories.Select(existing => existing.FolderName))
-            </p>
-        }
-        @if (Draft.Repositories.Count == 0)
-        {
-            <p class="placeholder">
-                @(Draft.IsEditing
-                    ? "No repositories to add. Each one you choose gets a worktree in the Workspace Folder."
-                    : "No repositories chosen. Each one you choose gets a worktree in the Workspace Folder.")
-            </p>
-        }
-        else
-        {
-            <ul class="chosen-repositories">
-                @foreach (var (repository, index) in Draft.Repositories.Select((repository, index) => (repository, index)))
-                {
-                    var mergeTargetId = $"repository-base-{index}";
-                    var branchId = $"repository-branch-{index}";
-                    var baseProblem = BaseProblem(repository);
-                    <li @key="repository.Repository.Path">
-                        <FluentCard>
-                            <div class="chosen-repository">
-                                <div class="chosen-repository-heading">
-                                    <span class="repository-name">@repository.Repository.Name</span>
-                                    <span class="task-title repository-path" title="@repository.Repository.Path">
-                                        @DisplayPath(repository.Repository)
-                                    </span>
-                                    @if (repository.ChosenForTasks.Count > 0)
+            @if (_snapshot is null)
+            {
+                <p class="placeholder">Finding repositories…</p>
+            }
+            else if (_snapshot.Repositories.Count == 0 && _snapshot.RemoteOnlyRepositories.Count == 0)
+            {
+                <p class="placeholder">
+                    No repositories found. Add a Monitored Folder or a repository, or an integration that lists repositories,
+                    in <FluentLink Href="@AppRoutes.SettingsRepositories">Settings › Repositories</FluentLink>.
+                </p>
+            }
+            else if (FilteredItems.Count == 0)
+            {
+                <p class="placeholder">No repositories match.</p>
+            }
+            else
+            {
+                <ul class="task-list">
+                    @foreach (var item in FilteredItems)
+                    {
+                        var chosen = IsChosen(item);
+                        var existing = IsExisting(item);
+                        @* The whole card toggles the repository, unless it's already in the workspace, so the checkbox ignores
+                           the mouse, which reaches the card instead. It still works with the keyboard. *@
+                        <CardListItem @key="item.Key" Chosen="chosen"
+                                      OnClick="() => existing ? Task.CompletedTask : Toggle(item)">
+                            <FluentCheckbox Class="task-checkbox" title="@item.Title" Value="chosen" Disabled="@existing"
+                                            ValueChanged="_ => Toggle(item)">
+                                <span class="task-choice-text">
+                                    <span class="repository-name">@item.Name</span>
+                                    <span class="task-title repository-path">@item.Detail</span>
+                                    @if (item.RemoteOnly is not null)
                                     {
-                                        <FluentBadge Appearance="BadgeAppearance.Tint"
-                                                     title="Chosen because the task belongs to this repository">
-                                            For @string.Join(", ", repository.ChosenForTasks.Select(task => task.Key))
-                                        </FluentBadge>
+                                        <FluentBadge Appearance="BadgeAppearance.Tint" Color="BadgeColor.Informative"
+                                                     title="Known only through an integration: it has no clone on disk">Remote</FluentBadge>
                                     }
-                                    <FluentButton Class="card-remove" Appearance="ButtonAppearance.Transparent"
-                                                  Size="ButtonSize.Small" IconOnly="true"
-                                                  IconStart="@(new Icons.Regular.Size16.Dismiss())"
-                                                  Title="@($"Remove {repository.Repository.Name}")"
-                                                  aria-label="@($"Remove {repository.Repository.Name}")"
-                                                  OnClick="() => Draft.RemoveRepository(repository.Repository)" />
-                                </div>
+                                    @if (existing)
+                                    {
+                                        <FluentBadge Appearance="BadgeAppearance.Tint">In the workspace</FluentBadge>
+                                    }
+                                </span>
+                            </FluentCheckbox>
+                        </CardListItem>
+                    }
+                </ul>
+            }
+            @if (Catalogue.IsScanning && _snapshot is not null)
+            {
+                <p class="settings-help">Scanning for repositories…</p>
+            }
+        </section>
 
-                                <div class="chosen-repository-fields">
-                                    <FluentTextInput Label="Folder" AutoComplete="off" Spellcheck="false" Width="100%"
-                                                     Immediate="true" @bind-Value="repository.FolderName"
-                                                     MessageCondition="FluentFieldCondition.Always"
-                                                     MessageState="@(repository.FolderNameProblem is null ? null : MessageState.Error)"
-                                                     Message="@repository.FolderNameProblem" />
-
-                                    <FluentTextInput Label="Merge target" DataList="@($"{mergeTargetId}-options")"
-                                                     AutoComplete="off" Spellcheck="false" Width="100%" Immediate="true"
-                                                     Placeholder="@(repository.IsLoading ? "Fetching…" : null)"
-                                                     @bind-Value="repository.MergeTarget"
-                                                     MessageCondition="FluentFieldCondition.Always"
-                                                     MessageState="@(baseProblem is not null ? MessageState.Error : repository.FetchProblem is not null ? MessageState.Warning : null)"
-                                                     Message="@(baseProblem
-                                                         ?? repository.FetchProblem
-                                                         ?? (repository.IsLoading
-                                                             ? $"Fetching {repository.Remote?.Name}…"
-                                                             : repository.MergeTarget.Trim() == repository.DefaultBranch
-                                                                 ? "The remote's default branch."
-                                                                 : null))" />
-                                    <datalist id="@($"{mergeTargetId}-options")">
-                                        @foreach (var branch in repository.Branches)
+        <section class="repository-picker-chosen" aria-labelledby="chosen-repositories-heading">
+            <h3 id="chosen-repositories-heading">
+                @(Draft.IsEditing ? "Repositories to add" : "Chosen repositories") (@Draft.Repositories.Count)
+            </h3>
+            <div class="settings-field-group">
+                <FluentTextInput Label="Default branch" AutoComplete="off" Spellcheck="false" Width="100%" Immediate="true"
+                                 Disabled="@Draft.IsBranchFixed" Value="@Draft.BranchName" ValueChanged="OnBranchChanged"
+                                 MessageCondition="FluentFieldCondition.Always"
+                                 MessageState="@(BranchProblem is null ? null : MessageState.Error)"
+                                 Message="@(BranchProblem
+                                     ?? (Draft.IsBranchFixed
+                                         ? "The workspace's branch. Added repositories use it unless you change their branch."
+                                         : "Each repository uses it, unless you change its branch. " + (Draft.IsBranchNameEdited ? null : Draft.Tasks.Count == 1
+                                             ? "Suggested from the task."
+                                             : "Suggested from the workspace's name.")))" />
+            </div>
+            @if (Draft.ExistingRepositories.Count > 0)
+            {
+                <p class="settings-help">
+                    Already in the workspace: @string.Join(", ", Draft.ExistingRepositories.Select(existing => existing.FolderName))
+                </p>
+            }
+            @if (Draft.Repositories.Count == 0)
+            {
+                <p class="placeholder">
+                    @(Draft.IsEditing
+                        ? "No repositories to add. Each one you choose gets a worktree in the Workspace Folder."
+                        : "No repositories chosen. Each one you choose gets a worktree in the Workspace Folder.")
+                </p>
+            }
+            else
+            {
+                <ul class="chosen-repositories">
+                    @foreach (var (repository, index) in Draft.Repositories.Select((repository, index) => (repository, index)))
+                    {
+                        var mergeTargetId = $"repository-base-{index}";
+                        var branchId = $"repository-branch-{index}";
+                        var baseProblem = BaseProblem(repository);
+                        <li @key="repository.Key">
+                            <FluentCard>
+                                <div class="chosen-repository">
+                                    <div class="chosen-repository-heading">
+                                        <span class="repository-name">@repository.Name</span>
+                                        @if (repository.Repository is { } local)
                                         {
-                                            <option value="@branch"></option>
+                                            <span class="task-title repository-path" title="@local.Path">@DisplayPath(local)</span>
                                         }
-                                    </datalist>
-
-                                    <FluentTextInput Label="Branch" DataList="@($"{branchId}-options")" AutoComplete="off"
-                                                     Spellcheck="false" Width="100%" Immediate="true"
-                                                     @bind-Value="repository.BranchName"
-                                                     MessageCondition="FluentFieldCondition.Always"
-                                                     MessageState="@(repository.BranchNameProblem is null ? null : MessageState.Error)"
-                                                     Message="@(repository.BranchNameProblem
-                                                         ?? (!repository.IsLoaded
-                                                             ? "Checking the existing branches…"
-                                                             : repository.BranchExists
-                                                                 ? "The branch exists, so it will be reused."
-                                                                 : "The branch doesn't exist, so it will be created from the merge target."))" />
-                                    <datalist id="@($"{branchId}-options")">
-                                        @foreach (var branch in repository.ExistingBranches)
+                                        else if (repository.RemoteOnlyRepository is { } remoteOnly)
                                         {
-                                            <option value="@branch"></option>
+                                            <span class="task-title repository-path">@remoteOnly.FullName</span>
+                                            <FluentBadge Appearance="BadgeAppearance.Tint" Color="BadgeColor.Informative"
+                                                         title="Known only through an integration: it has no clone on disk">Remote</FluentBadge>
                                         }
-                                    </datalist>
+                                        @if (repository.ChosenForTasks.Count > 0)
+                                        {
+                                            <FluentBadge Appearance="BadgeAppearance.Tint"
+                                                         title="Chosen because the task belongs to this repository">
+                                                For @string.Join(", ", repository.ChosenForTasks.Select(task => task.Key))
+                                            </FluentBadge>
+                                        }
+                                        <FluentButton Class="card-remove" Appearance="ButtonAppearance.Transparent"
+                                                      Size="ButtonSize.Small" IconOnly="true"
+                                                      IconStart="@(new Icons.Regular.Size16.Dismiss())"
+                                                      Title="@($"Remove {repository.Name}")"
+                                                      aria-label="@($"Remove {repository.Name}")"
+                                                      OnClick="() => Draft.RemoveRepository(repository)" />
+                                    </div>
+
+                                    @if (repository.IsRemoteOnly && !repository.ClonesIntoWorkspace)
+                                    {
+                                        <p class="settings-help">
+                                            It has no clone yet. Clone it outside the workspace, so it's a Local Repository that
+                                            other workspaces can use too, or into the workspace for a one-off change.
+                                        </p>
+                                        <div class="chosen-repository-actions">
+                                            <FluentButton Appearance="ButtonAppearance.Primary"
+                                                          OnClick="() => _clone.Start(repository)">
+                                                Clone outside the workspace…
+                                            </FluentButton>
+                                            <FluentButton OnClick="() => CloneIntoWorkspace(repository)">
+                                                Clone into the workspace
+                                            </FluentButton>
+                                        </div>
+                                    }
+                                    else
+                                    {
+                                        @if (repository.ClonesIntoWorkspace)
+                                        {
+                                            <p class="settings-help">
+                                                Cloned into the Workspace Folder for a one-off change. It isn't added to the
+                                                Repository Catalogue, and it's deleted with the workspace.
+                                            </p>
+                                            <div class="chosen-repository-actions">
+                                                <FluentButton Size="ButtonSize.Small" OnClick="() => _clone.Start(repository)">
+                                                    Clone outside the workspace instead…
+                                                </FluentButton>
+                                            </div>
+                                        }
+                                        <div class="chosen-repository-fields">
+                                            <FluentTextInput Label="Folder" AutoComplete="off" Spellcheck="false" Width="100%"
+                                                             Immediate="true" @bind-Value="repository.FolderName"
+                                                             MessageCondition="FluentFieldCondition.Always"
+                                                             MessageState="@(repository.FolderNameProblem is null ? null : MessageState.Error)"
+                                                             Message="@repository.FolderNameProblem" />
+
+                                            @if (repository.ClonesIntoWorkspace)
+                                            {
+                                                <FluentRadioGroup TValue="CloneProtocol" Label="Clone over" Value="@repository.Protocol"
+                                                                  ValueChanged="@((CloneProtocol protocol) => ChangeProtocol(repository, protocol))">
+                                                    <FluentRadio Value="@CloneProtocol.Ssh" Label="SSH"
+                                                                 Disabled="@(RepositoryCloner.CloneUrlOf(repository.RemoteOnlyRepository!, CloneProtocol.Ssh) is null)" />
+                                                    <FluentRadio Value="@CloneProtocol.Https" Label="HTTPS"
+                                                                 Disabled="@(RepositoryCloner.CloneUrlOf(repository.RemoteOnlyRepository!, CloneProtocol.Https) is null)" />
+                                                </FluentRadioGroup>
+                                            }
+
+                                            <FluentTextInput Label="Merge target" DataList="@($"{mergeTargetId}-options")"
+                                                             AutoComplete="off" Spellcheck="false" Width="100%" Immediate="true"
+                                                             Placeholder="@(repository.IsLoading ? "Fetching…" : null)"
+                                                             @bind-Value="repository.MergeTarget"
+                                                             MessageCondition="FluentFieldCondition.Always"
+                                                             MessageState="@(baseProblem is not null ? MessageState.Error : repository.FetchProblem is not null ? MessageState.Warning : null)"
+                                                             Message="@(baseProblem
+                                                                 ?? repository.FetchProblem
+                                                                 ?? (repository.IsLoading
+                                                                     ? repository.IsRemoteOnly
+                                                                         ? "Reading the remote's branches…"
+                                                                         : $"Fetching {repository.Remote?.Name}…"
+                                                                     : repository.MergeTarget.Trim() == repository.DefaultBranch
+                                                                         ? "The remote's default branch."
+                                                                         : null))" />
+                                            <datalist id="@($"{mergeTargetId}-options")">
+                                                @foreach (var branch in repository.Branches)
+                                                {
+                                                    <option value="@branch"></option>
+                                                }
+                                            </datalist>
+
+                                            <FluentTextInput Label="Branch" DataList="@($"{branchId}-options")" AutoComplete="off"
+                                                             Spellcheck="false" Width="100%" Immediate="true"
+                                                             @bind-Value="repository.BranchName"
+                                                             MessageCondition="FluentFieldCondition.Always"
+                                                             MessageState="@(repository.BranchNameProblem is null ? null : MessageState.Error)"
+                                                             Message="@(repository.BranchNameProblem
+                                                                 ?? (!repository.IsLoaded
+                                                                     ? "Checking the existing branches…"
+                                                                     : repository.BranchExists
+                                                                         ? "The branch exists, so it will be reused."
+                                                                         : "The branch doesn't exist, so it will be created from the merge target."))" />
+                                            <datalist id="@($"{branchId}-options")">
+                                                @foreach (var branch in repository.ExistingBranches)
+                                                {
+                                                    <option value="@branch"></option>
+                                                }
+                                            </datalist>
+                                        </div>
+                                    }
                                 </div>
-                            </div>
-                        </FluentCard>
-                    </li>
-                }
-            </ul>
-        }
-    </section>
-</div>
+                            </FluentCard>
+                        </li>
+                    }
+                </ul>
+            }
+        </section>
+    </div>
+}
 
 @code {
     /// <summary>
@@ -189,6 +261,7 @@
     public EventCallback Changed { get; set; }
 
     private readonly CancellationTokenSource _disposed = new();
+    private RepositoryPickerClone _clone = null!;
     private RepositoryCatalogueSnapshot? _snapshot;
     private string _filter = "";
     private string? _gitBranchProblem;
@@ -196,21 +269,29 @@
 
     private string? BranchProblem => Draft.BranchNameProblem ?? _gitBranchProblem;
 
-    private IReadOnlyList<CatalogueRepository> FilteredRepositories
+    /// <summary>
+    /// The catalogue's repositories matching the filter, each once, in name order: the Local Repositories, by path, and
+    /// the Remote-only Repositories, by owner and name.
+    /// </summary>
+    private IReadOnlyList<CatalogueItem> FilteredItems
     {
         get
         {
             var filter = _filter.Trim();
-            var repositories = _snapshot?.Repositories ?? [];
-            return filter.Length == 0
-                ? repositories
-                : [.. repositories.Where(repository =>
-                    repository.Path.Contains(filter, StringComparison.CurrentCultureIgnoreCase))];
+            var items = (_snapshot?.Repositories ?? []).Select(repository => new CatalogueItem(repository, null))
+                .Concat((_snapshot?.RemoteOnlyRepositories ?? []).Select(repository => new CatalogueItem(null, repository)))
+                .Where(item => filter.Length == 0 || item.Title.Contains(filter, StringComparison.CurrentCultureIgnoreCase))
+                .OrderBy(item => item.Name, StringComparer.CurrentCultureIgnoreCase)
+                .ThenBy(item => item.RemoteOnly is null ? 0 : 1)
+                .ThenBy(item => item.Title, StringComparer.CurrentCultureIgnoreCase);
+            return [.. items];
         }
     }
 
     protected override async Task OnInitializedAsync()
     {
+        _clone = Clones.For(Draft);
+        _clone.Changed += OnCloneChanged;
         Catalogue.Changed += OnCatalogueChanged;
         await CheckBranchAsync();
         try
@@ -222,7 +303,7 @@
             return;
         }
 
-        var added = Draft.ChooseTaskRepositories(_snapshot.Repositories);
+        var added = Draft.ChooseTaskRepositories(_snapshot.Repositories, _snapshot.RemoteOnlyRepositories);
         if (added.Count > 0)
         {
             StateHasChanged();
@@ -232,6 +313,8 @@
 
     public void Dispose()
     {
+        // A clone outside the workspace carries on, and still updates the draft when it's done.
+        _clone.Changed -= OnCloneChanged;
         Catalogue.Changed -= OnCatalogueChanged;
         _disposed.Cancel();
         _disposed.Dispose();
@@ -269,8 +352,34 @@
             ? null
             : repository.DefaultBranchProblem ?? "Choose the branch to start from.";
 
-    private async Task Toggle(CatalogueRepository repository)
+    private void OnCloneChanged() => _ = InvokeAsync(async () =>
     {
+        StateHasChanged();
+        await Changed.InvokeAsync();
+    });
+
+    private bool IsChosen(CatalogueItem item) => item.Local is { } local
+        ? Draft.ContainsRepository(local)
+        : Draft.ContainsRepository(item.RemoteOnly!);
+
+    private bool IsExisting(CatalogueItem item) => item.Local is { } local
+        ? Draft.IsExistingRepository(local)
+        : Draft.IsExistingRepository(item.RemoteOnly!);
+
+    private async Task Toggle(CatalogueItem item)
+    {
+        if (item.RemoteOnly is { } remoteOnly)
+        {
+            // Nothing's loaded until the user chooses where to clone it.
+            if (!Draft.RemoveRepository(remoteOnly))
+            {
+                Draft.AddRepository(remoteOnly);
+            }
+
+            return;
+        }
+
+        var repository = item.Local!;
         if (Draft.RemoveRepository(repository))
         {
             return;
@@ -282,6 +391,18 @@
         }
 
         await LoadAsync(chosen);
+    }
+
+    private async Task CloneIntoWorkspace(WorkspaceDraftRepository repository)
+    {
+        repository.ClonesIntoWorkspace = true;
+        await LoadAsync(repository);
+    }
+
+    private async Task ChangeProtocol(WorkspaceDraftRepository repository, CloneProtocol protocol)
+    {
+        repository.Protocol = protocol;
+        await LoadAsync(repository);
     }
 
     /// <summary>
@@ -299,6 +420,22 @@
         }
 
         await Changed.InvokeAsync();
+    }
+
+    /// <summary>
+    /// A Local Repository or a Remote-only Repository in the catalogue list.
+    /// </summary>
+    private sealed record CatalogueItem(CatalogueRepository? Local, RemoteOnlyRepository? RemoteOnly)
+    {
+        public string Key => Local?.Path ?? $"remote:{RemoteOnly!.Key}";
+
+        public string Name => Local?.Name ?? RemoteOnly!.Name;
+
+        // What the filter matches, and the tooltip: a Local Repository's path, or a Remote-only Repository's owner and
+        // name.
+        public string Title => Local?.Path ?? RemoteOnly!.FullName;
+
+        public string Detail => Local is { } local ? DisplayPath(local) : RemoteOnly!.FullName;
     }
 
     private async Task OnBranchChanged(string? branch)

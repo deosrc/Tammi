@@ -264,7 +264,7 @@ public sealed class WorkspaceDraftRepositoriesTests
         Assert.Equal([new TaskReference("source", "ABC-1")], request.Tasks);
         Assert.Equal("ABC-1-one", request.BranchName);
         var repository = Assert.Single(request.Repositories);
-        Assert.Equal(new WorkspaceCreationRepository("server", api.Repository.Path, "origin/develop", "origin", "ABC-1-one"), repository);
+        Assert.Equal(new WorkspaceCreationRepository("server", api.Repository!.Path, "origin/develop", "origin", "ABC-1-one"), repository);
     }
 
     [Fact]

@@ -5,13 +5,13 @@ using Microsoft.Extensions.Logging.Abstractions;
 namespace Deosrc.Tammi.Core.Workspaces;
 
 /// <summary>
-/// Changes an existing workspace: replaces its task list, and adds repositories as new Workspace Worktrees, then
-/// writes its <c>.tammi/</c> metadata again.
+/// Changes an existing workspace: replaces its task list, and adds repositories as new Workspace Worktrees or clones in
+/// the Workspace Folder, then writes its <c>.tammi/</c> metadata again.
 /// </summary>
 /// <remarks>
 /// Added repositories are created as <see cref="WorkspaceCreator"/> creates them. Everything is checked first. If a
-/// step then fails, or the edit is cancelled, the worktrees and branches it created are removed again, and the metadata
-/// (written last) is left as it was. Repositories are never removed from a workspace this way.
+/// step then fails, or the edit is cancelled, the worktrees, branches and clones it created are removed again, and the
+/// metadata (written last) is left as it was. Repositories are never removed from a workspace this way.
 /// </remarks>
 public sealed class WorkspaceEditor(
     IWorkspaceStore store,

@@ -583,6 +583,11 @@ public sealed class WorkspaceStore : IWorkspaceStore
                     + "isn't a full path.";
             }
 
+            if (repository.CloneUrl is not null && string.IsNullOrWhiteSpace(repository.CloneUrl))
+            {
+                return $"The repository '{repository.FolderName}' is a clone with no URL.";
+            }
+
             if (string.IsNullOrWhiteSpace(repository.Branch) || string.IsNullOrWhiteSpace(repository.MergeTarget))
             {
                 return $"The repository '{repository.FolderName}' has no branch or merge target.";
@@ -607,9 +612,14 @@ public sealed class WorkspaceStore : IWorkspaceStore
         [.. workspace.Tasks.Select(task => new MetadataTask(task.Source, task.Key))],
         [.. workspace.Repositories.Select(repository => new MetadataRepository(
             repository.FolderName,
-            repository.LocalRepositoryPath,
+            // A clone is in the Workspace Folder, so its path is worked out when it's read, and a moved workspace
+            // still reads correctly.
+            repository.IsClone ? null : repository.LocalRepositoryPath,
             repository.Branch,
-            repository.MergeTarget))]);
+            repository.MergeTarget)
+        {
+            CloneUrl = repository.CloneUrl,
+        })]);
 
     /// <summary>
     /// Builds a workspace from its metadata. Missing values are left empty or <see langword="null"/>, for
@@ -627,9 +637,14 @@ public sealed class WorkspaceStore : IWorkspaceStore
                 ? null!
                 : new WorkspaceRepository(
                     repository.Folder!,
-                    repository.LocalRepository!,
+                    repository.CloneUrl is not null && FolderNames.IsValid(repository.Folder)
+                        ? Path.Combine(folder, repository.Folder!)
+                        : repository.LocalRepository!,
                     repository.Branch!,
-                    repository.MergeTarget!)),
+                    repository.MergeTarget!)
+                {
+                    CloneUrl = repository.CloneUrl,
+                }),
         ],
     };
 
@@ -647,6 +662,16 @@ public sealed class WorkspaceStore : IWorkspaceStore
 
     private sealed record MetadataTask(string? Source, string? Key);
 
-    private sealed record MetadataRepository(string? Folder, string? LocalRepository, string? Branch,
-        [property: JsonPropertyName("baseBranch")] string? MergeTarget);
+    private sealed record MetadataRepository(
+        string? Folder,
+        [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? LocalRepository,
+        string? Branch,
+        [property: JsonPropertyName("baseBranch")] string? MergeTarget)
+    {
+        /// <summary>
+        /// The URL of a clone in the Workspace Folder. Left out for a Workspace Worktree.
+        /// </summary>
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public string? CloneUrl { get; init; }
+    }
 }

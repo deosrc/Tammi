@@ -179,7 +179,10 @@ public sealed class WorkspaceGitStatusMonitor : IDisposable
             // Changes from now on need another read.
             Volatile.Write(ref slot.ReadQueued, 0);
 
-            WorktreeCheck check = _worktrees.CheckWorktree(slot.Current.WorktreePath);
+            // A clone in the workspace has its own git directory, so it's never a broken worktree.
+            WorktreeCheck check = slot.Current.Repository.IsClone
+                ? _worktrees.CheckClone(slot.Current.WorktreePath)
+                : _worktrees.CheckWorktree(slot.Current.WorktreePath);
             UpdateWatches(slot, check);
             slot.Current = Read(slot.Current, check);
         }

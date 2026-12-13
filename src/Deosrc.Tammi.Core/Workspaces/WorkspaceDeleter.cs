@@ -157,8 +157,13 @@ public sealed class WorkspaceDeleter(
         {
             repositories.TryGetValue(entry.Name, out var repository);
 
-            // A link is deleted on its own, without what it points at, so it's never treated as a worktree.
-            var check = entry is DirectoryInfo { LinkTarget: null } ? worktrees.CheckWorktree(entry.FullName) : null;
+            // A link is deleted on its own, without what it points at, so it's never treated as a worktree. A clone is
+            // only recognised from the metadata: without it, it's other content, like any other folder.
+            var check = entry is not DirectoryInfo { LinkTarget: null }
+                ? null
+                : repository?.IsClone == true
+                    ? worktrees.CheckClone(entry.FullName)
+                    : worktrees.CheckWorktree(entry.FullName);
             if (check is { Health: not (WorktreeHealth.NotAWorktree or WorktreeHealth.Missing) })
             {
                 found.Add(Describe(check, repository));
@@ -170,7 +175,8 @@ public sealed class WorkspaceDeleter(
         }
 
         // A worktree whose folder is already gone is still unregistered from its Local Repository.
-        foreach (var repository in repositories.Values)
+        // A clone whose folder is gone has nothing left to delete.
+        foreach (var repository in repositories.Values.Where(repository => !repository.IsClone))
         {
             var path = Path.Combine(listing.Folder, repository.FolderName);
             if (!Path.Exists(path))
@@ -258,6 +264,12 @@ public sealed class WorkspaceDeleter(
         WorktreeToDelete worktree,
         CancellationToken cancellationToken)
     {
+        if (worktree.IsClone)
+        {
+            await Task.Run(() => DeleteClone(plan, worktree), cancellationToken).ConfigureAwait(false);
+            return;
+        }
+
         try
         {
             // Only the worktrees the user confirmed are forced. A clean one that has changed since is kept.
@@ -275,6 +287,43 @@ public sealed class WorkspaceDeleter(
         {
             throw new WorkspaceDeletionException(
                 $"Couldn't remove the worktree '{worktree.FolderName}' of the workspace '{plan.Name}'. {ex.Message}",
+                plan.Folder,
+                ex);
+        }
+    }
+
+    /// <summary>
+    /// Deletes a clone in the Workspace Folder. One the user didn't have to confirm is checked again first, and kept if
+    /// it now has work that would be lost.
+    /// </summary>
+    private void DeleteClone(WorkspaceDeletionPlan plan, WorktreeToDelete clone)
+    {
+        if (!clone.NeedsConfirmation)
+        {
+            bool changed;
+            try
+            {
+                changed = reader.ReadStatus(clone.Path).IsChanged;
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException)
+            {
+                throw Changed(plan, $"The clone '{clone.FolderName}' can't be checked for changes now. {ex.Message}", ex);
+            }
+
+            if (changed)
+            {
+                throw Changed(plan, $"The clone '{clone.FolderName}' has changes it didn't have before.");
+            }
+        }
+
+        try
+        {
+            FileSystemDeletion.DeleteFolder(clone.Path);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            throw new WorkspaceDeletionException(
+                $"Couldn't delete the clone '{clone.FolderName}' of the workspace '{plan.Name}'. {ex.Message}",
                 plan.Folder,
                 ex);
         }
@@ -316,7 +365,9 @@ public sealed class WorkspaceDeleter(
     {
         // The metadata's branch is the one Tammi created. A worktree found only in the folder offers its checked-out
         // branch, if it had one.
+        // A clone's branches were deleted with it.
         var candidates = plan.Worktrees
+            .Where(worktree => !worktree.IsClone)
             .Select(worktree => worktree.Repository is { } repository
                 ? new BranchCandidate(worktree.LocalRepositoryPath, repository.Branch, repository.MergeTarget, true)
                 : new BranchCandidate(worktree.LocalRepositoryPath, worktree.Status?.Branch, null, false))
