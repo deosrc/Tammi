@@ -6,7 +6,8 @@ namespace Deosrc.Tammi.Core.Catalogue;
 /// <remarks>
 /// The catalogue is scanned the first time it's asked for (<see cref="GetAsync"/>). After that it's scanned again on
 /// request (<see cref="RescanAsync"/>), when the Monitored Folders or manually added local repositories change in the
-/// settings, and when folders are added to, removed from or renamed in a Monitored Folder.
+/// settings, when folders are added to, removed from or renamed in a Monitored Folder, and when integrations are added or
+/// removed.
 /// </remarks>
 public interface IRepositoryCatalogue
 {

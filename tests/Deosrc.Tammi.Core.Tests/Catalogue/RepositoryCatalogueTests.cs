@@ -1,8 +1,11 @@
 using Microsoft.Extensions.Time.Testing;
 using Deosrc.Tammi.Core.Catalogue;
 using Deosrc.Tammi.Core.Git;
+using Deosrc.Tammi.Core.Integrations;
 using Deosrc.Tammi.Core.Settings;
+using Deosrc.Tammi.Core.Tests.Credentials;
 using Deosrc.Tammi.Core.Tests.Git;
+using Deosrc.Tammi.Core.Tests.Integrations;
 
 namespace Deosrc.Tammi.Core.Tests.Catalogue;
 
@@ -13,6 +16,8 @@ public sealed class RepositoryCatalogueTests : IDisposable
     private readonly TempRepositories _repos = new();
     private readonly SettingsStore _settings;
     private readonly FakeFileSystemWatchService _watchService = new();
+    private readonly InMemoryCredentialStore _credentials = new();
+    private readonly IntegrationRegistry _integrations = new([]);
     private readonly FakeTimeProvider _time = new(new DateTimeOffset(2026, 11, 3, 12, 0, 0, TimeSpan.Zero));
     private readonly RepositoryCatalogue _catalogue;
 
@@ -20,7 +25,8 @@ public sealed class RepositoryCatalogueTests : IDisposable
     {
         Directory.CreateDirectory(Monitored);
         _settings = new SettingsStore(_repos.PathTo("config"), []);
-        _catalogue = new RepositoryCatalogue(_settings, new GitRepositoryReader(), _watchService, _time);
+        _catalogue = new RepositoryCatalogue(
+            _settings, _integrations, new GitRepositoryReader(), _watchService, _time);
     }
 
     private static CancellationToken CancellationToken => TestContext.Current.CancellationToken;
@@ -99,8 +105,70 @@ public sealed class RepositoryCatalogueTests : IDisposable
         Assert.Empty(catalogue.Repositories);
         Assert.Equal(
             [missingFolder, missingRepository, plain, worktree, broken],
-            catalogue.Problems.Select(problem => problem.Path));
+            catalogue.Problems.Select(problem => problem.Source));
         Assert.Contains("worktree", catalogue.Problems[3].Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task GetAsync_MatchesClonesToIntegrationRepositories()
+    {
+        string api = await InitAsync(Path.Combine("monitored", "api"));
+        await _repos.RunAsync(api, "remote", "add", "origin", "git@fake.example:acme/api.git");
+        string tool = await InitAsync(Path.Combine("monitored", "tool"));
+        await SetSourcesAsync([Monitored], []);
+        var github = await AddIntegrationAsync("github", ("acme", "api"), ("acme", "web"));
+
+        var catalogue = await _catalogue.GetAsync(CancellationToken);
+
+        Assert.Equal([api, tool], catalogue.Repositories.Select(repository => repository.Path));
+        Assert.Equal(
+            ["github:acme/api"],
+            catalogue.Repositories[0].IntegrationRepositories.Select(repository => $"{repository.Source}:{repository.FullName}"));
+        Assert.Empty(catalogue.Repositories[1].IntegrationRepositories);
+        var web = Assert.Single(catalogue.RemoteOnlyRepositories);
+        Assert.Equal("acme/web", web.FullName);
+        Assert.Equal([github.Name], catalogue.IntegrationNamesOf(web.IntegrationRepositories));
+        Assert.Empty(catalogue.Problems);
+    }
+
+    [Fact]
+    public async Task GetAsync_IntegrationThatCanNotBeRead_IsAProblemAndLocalRepositoriesAreStillListed()
+    {
+        string api = await InitAsync(Path.Combine("monitored", "api"));
+        await _repos.RunAsync(api, "remote", "add", "origin", "https://fake.example/acme/api.git");
+        await SetSourcesAsync([Monitored], []);
+        await AddIntegrationAsync("good", ("acme", "web"));
+        var broken = await AddIntegrationAsync("broken", ("acme", "api"));
+        await new IntegrationCredentials(_credentials, "broken").SaveAsync("wrong", CancellationToken);
+
+        var catalogue = await _catalogue.GetAsync(CancellationToken);
+
+        var repository = Assert.Single(catalogue.Repositories);
+        Assert.Equal(api, repository.Path);
+        Assert.Empty(repository.IntegrationRepositories);
+        Assert.Equal("acme/web", Assert.Single(catalogue.RemoteOnlyRepositories).FullName);
+        var problem = Assert.Single(catalogue.Problems);
+        Assert.Equal(broken.Name, problem.Source);
+        Assert.Equal("broken", problem.IntegrationId);
+        Assert.Contains("rejected", problem.Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task IntegrationAddedOrRemoved_Rescans()
+    {
+        await _catalogue.GetAsync(CancellationToken);
+
+        var added = await WaitForScanAsync(() => AddIntegrationAsync("github", ("acme", "api")));
+
+        Assert.Equal("acme/api", Assert.Single(added.RemoteOnlyRepositories).FullName);
+
+        var removed = await WaitForScanAsync(() =>
+        {
+            _integrations.Remove("github");
+            return Task.CompletedTask;
+        });
+
+        Assert.Empty(removed.RemoteOnlyRepositories);
     }
 
     [Fact]
@@ -298,6 +366,19 @@ public sealed class RepositoryCatalogueTests : IDisposable
             [api],
             RepositoryCatalogue.FindLocalRepositoriesIn(api + Path.DirectorySeparatorChar, settings));
         Assert.Empty(RepositoryCatalogue.FindLocalRepositoriesIn(_repos.PathTo("elsewhere"), settings));
+    }
+
+    /// <summary>
+    /// Adds an integration with a valid token that lists <paramref name="repositories"/>, with clone URLs on
+    /// <c>fake.example</c>.
+    /// </summary>
+    private async Task<FakeIntegration> AddIntegrationAsync(string id, params (string Owner, string Name)[] repositories)
+    {
+        await new IntegrationCredentials(_credentials, id).SaveAsync(FakeIntegration.ValidToken, CancellationToken);
+        var integration = new FakeIntegration(id, _credentials);
+        integration.Repositories.AddRange(repositories);
+        _integrations.Add(integration);
+        return integration;
     }
 
     private async Task<string> InitAsync(string relativePath)

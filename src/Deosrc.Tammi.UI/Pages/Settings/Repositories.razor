@@ -176,7 +176,8 @@
     private static string RepositoryCount(int count) => count == 1 ? "1 repository" : $"{count} repositories";
 
     private string? ProblemWith(string path) =>
-        Snapshot.Problems.FirstOrDefault(problem => FileSystemPaths.Comparer.Equals(problem.Path, path))?.Message;
+        Snapshot.Problems.FirstOrDefault(problem =>
+            problem.IntegrationId is null && FileSystemPaths.Comparer.Equals(problem.Source, path))?.Message;
 
     private int CountIn(string folder) =>
         Snapshot.Repositories.Count(repository => repository.MonitoredFolders.Contains(folder, FileSystemPaths.Comparer));

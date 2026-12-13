@@ -1,13 +1,15 @@
 using Deosrc.Tammi.Core.Git;
+using Deosrc.Tammi.Core.Integrations;
 
 namespace Deosrc.Tammi.Core.Catalogue;
 
 /// <summary>
-/// A repository in the Repository Catalogue.
+/// A Local Repository in the Repository Catalogue: a clone on disk, found in a Monitored Folder or added manually.
 /// </summary>
 /// <remarks>
-/// Only Local Repositories from local sources are catalogued so far: those in Monitored Folders and those added
-/// manually. A repository found by both is listed once, with both sources.
+/// A repository found by both local sources is listed once, with both. Its <see cref="IntegrationRepositories"/> are
+/// the integration repositories its remotes match (see <see cref="RepositoryMatcher"/>). Repositories known only
+/// through integrations are <see cref="RemoteOnlyRepository"/>s.
 /// </remarks>
 public sealed record CatalogueRepository
 {
@@ -35,4 +37,10 @@ public sealed record CatalogueRepository
     /// The Monitored Folders the repository was found in. It is usually one, but Monitored Folders can overlap.
     /// </summary>
     public IReadOnlyList<string> MonitoredFolders { get; init; } = [];
+
+    /// <summary>
+    /// The integration repositories the clone's remotes match, in the order the integrations were read. It's empty for
+    /// a clone no integration lists, and can be several, e.g. a fork and its upstream repository.
+    /// </summary>
+    public IReadOnlyList<IntegrationRepository> IntegrationRepositories { get; init; } = [];
 }

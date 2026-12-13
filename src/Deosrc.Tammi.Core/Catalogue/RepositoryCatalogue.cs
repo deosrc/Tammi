@@ -2,15 +2,18 @@ using System.Diagnostics;
 using LibGit2Sharp;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
+using Deosrc.Tammi.Core.Credentials;
 using Deosrc.Tammi.Core.Git;
+using Deosrc.Tammi.Core.Integrations;
 using Deosrc.Tammi.Core.Platform;
 using Deosrc.Tammi.Core.Settings;
 
 namespace Deosrc.Tammi.Core.Catalogue;
 
 /// <summary>
-/// Builds the Repository Catalogue from the local sources in the Repositories settings: the Monitored Folders (scanned with
-/// <see cref="RepositoryScanner"/>) and the manually added local repositories.
+/// Builds the Repository Catalogue from the local sources in the Repositories settings (the Monitored Folders, scanned with
+/// <see cref="RepositoryScanner"/>, and the manually added local repositories) and the repositories of the configured
+/// integrations, matched to the local clones with <see cref="RepositoryMatcher"/>.
 /// </summary>
 public sealed class RepositoryCatalogue : IRepositoryCatalogue, IDisposable
 {
@@ -26,6 +29,7 @@ public sealed class RepositoryCatalogue : IRepositoryCatalogue, IDisposable
     };
 
     private readonly ISettingsStore _settingsStore;
+    private readonly IntegrationRegistry _integrations;
     private readonly IGitRepositoryReader _reader;
     private readonly IFileSystemWatchService _watchService;
     private readonly TimeProvider _timeProvider;
@@ -45,17 +49,20 @@ public sealed class RepositoryCatalogue : IRepositoryCatalogue, IDisposable
     /// </summary>
     public RepositoryCatalogue(
         ISettingsStore settingsStore,
+        IntegrationRegistry integrations,
         IGitRepositoryReader reader,
         IFileSystemWatchService watchService,
         TimeProvider timeProvider,
         ILogger<RepositoryCatalogue>? logger = null)
     {
         _settingsStore = settingsStore;
+        _integrations = integrations;
         _reader = reader;
         _watchService = watchService;
         _timeProvider = timeProvider;
         _logger = logger ?? NullLogger<RepositoryCatalogue>.Instance;
         _settingsStore.Changed += OnSettingsChanged;
+        _integrations.Changed += OnIntegrationsChanged;
     }
 
     /// <inheritdoc />
@@ -89,21 +96,29 @@ public sealed class RepositoryCatalogue : IRepositoryCatalogue, IDisposable
 
             int scan = Volatile.Read(ref _requestedScans);
             GitSettings settings = _settingsStore.Current.Git;
+            IReadOnlyList<IRepositoryIntegration> integrations = _integrations.RepositoryIntegrations;
             _isScanning = true;
             Changed?.Invoke();
             try
             {
                 long started = Stopwatch.GetTimestamp();
-                var snapshot = await Task.Run(() => Scan(settings, _reader, cancellationToken), cancellationToken)
+                // The integrations are read while the local sources are scanned.
+                var reads = integrations
+                    .Select(integration => ReadAsync(integration, cancellationToken))
+                    .ToArray();
+                var local = await Task.Run(() => Scan(settings, _reader, cancellationToken), cancellationToken)
                     .ConfigureAwait(false);
-                snapshot = snapshot with { ScannedAt = _timeProvider.GetUtcNow() };
+                var snapshot = Combine(local, await Task.WhenAll(reads).ConfigureAwait(false))
+                    with { ScannedAt = _timeProvider.GetUtcNow() };
                 _logger.LogInformation(
-                    "Scanned the Repository Catalogue: {Count} repositories in {Elapsed:0} ms.",
+                    "Scanned the Repository Catalogue: {Local} Local and {RemoteOnly} Remote-only Repositories in "
+                    + "{Elapsed:0} ms.",
                     snapshot.Repositories.Count,
+                    snapshot.RemoteOnlyRepositories.Count,
                     Stopwatch.GetElapsedTime(started).TotalMilliseconds);
                 foreach (CatalogueProblem problem in snapshot.Problems)
                 {
-                    _logger.LogWarning("Couldn't catalogue {Path}: {Problem}", problem.Path, problem.Message);
+                    _logger.LogWarning("Couldn't catalogue {Source}: {Problem}", problem.Source, problem.Message);
                 }
 
                 _current = snapshot;
@@ -136,6 +151,7 @@ public sealed class RepositoryCatalogue : IRepositoryCatalogue, IDisposable
 
         _disposed = true;
         _settingsStore.Changed -= OnSettingsChanged;
+        _integrations.Changed -= OnIntegrationsChanged;
         lock (_watchLock)
         {
             foreach (var watch in _watches.Values)
@@ -214,6 +230,38 @@ public sealed class RepositoryCatalogue : IRepositoryCatalogue, IDisposable
     }
 
     /// <summary>
+    /// Adds the integrations' repositories to the catalogue of the local sources, matched to the local clones. An
+    /// integration that couldn't be read is listed as a problem, and its repositories are left out.
+    /// </summary>
+    internal static RepositoryCatalogueSnapshot Combine(
+        RepositoryCatalogueSnapshot local,
+        IReadOnlyList<IntegrationRead> reads)
+    {
+        var matched = RepositoryMatcher.Match(
+            local.Repositories,
+            [.. reads.SelectMany(read => read.Repositories)]);
+        var names = new Dictionary<string, string>(StringComparer.Ordinal);
+        foreach (IntegrationRead read in reads)
+        {
+            names.TryAdd(read.Id, read.Name);
+        }
+
+        return local with
+        {
+            Repositories = matched.LocalRepositories,
+            RemoteOnlyRepositories = matched.RemoteOnlyRepositories,
+            IntegrationNames = names,
+            Problems =
+            [
+                .. local.Problems,
+                .. reads
+                    .Where(read => read.Problem is not null)
+                    .Select(read => new CatalogueProblem(read.Name, read.Problem!) { IntegrationId = read.Id }),
+            ],
+        };
+    }
+
+    /// <summary>
     /// Checks that <paramref name="path"/> can be added to the manually added local repositories in
     /// <paramref name="settings"/>. It must be a repository's top folder, and not inside a Monitored Folder: the scan
     /// already finds those.
@@ -282,6 +330,39 @@ public sealed class RepositoryCatalogue : IRepositoryCatalogue, IDisposable
             || !settings.LocalRepositories.SequenceEqual(scanned.LocalRepositories))
         {
             RescanInBackground();
+        }
+    }
+
+    private void OnIntegrationsChanged(object? sender, EventArgs e)
+    {
+        // Until the catalogue is first asked for, there's nothing to keep up to date.
+        if (_scannedSettings is not null)
+        {
+            RescanInBackground();
+        }
+    }
+
+    /// <summary>
+    /// Reads an integration's repositories. A failure is returned as its problem rather than thrown, so the rest of the
+    /// catalogue is still listed.
+    /// </summary>
+    private async Task<IntegrationRead> ReadAsync(
+        IRepositoryIntegration integration,
+        CancellationToken cancellationToken)
+    {
+        try
+        {
+            var repositories = await integration.GetRepositoriesAsync(cancellationToken).ConfigureAwait(false);
+            return new IntegrationRead(integration.Id, integration.Name, repositories, null);
+        }
+        catch (Exception ex) when (ex is IntegrationException or CredentialStoreException or HttpRequestException
+            || (ex is OperationCanceledException && !cancellationToken.IsCancellationRequested))
+        {
+            return new IntegrationRead(
+                integration.Id,
+                integration.Name,
+                [],
+                $"Couldn't read the repositories, so they aren't in the catalogue. {ex.Message}");
         }
     }
 
