@@ -1,0 +1,191 @@
+@implements IDisposable
+@using Deosrc.Tammi.Core.Catalogue
+@using Deosrc.Tammi.Core.Platform
+@inject IFolderPicker FolderPicker
+
+@* Clones a Remote-only Repository, making it a Local Repository: where to (a Monitored Folder or any other folder, and
+   the folder name), and over SSH or HTTPS. It shows git's progress while the clone runs, which can be cancelled. *@
+<form class="settings-form repository-clone" @onsubmit="CloneAsync" @onsubmit:preventDefault>
+    <div class="settings-field-group">
+        <div class="repository-clone-parent">
+            @if (Session.ParentFolders.Count > 0)
+            {
+                <FluentSelect Label="Parent folder" Items="Session.ParentFolders" Width="100%"
+                              OptionText="@(folder => folder)" Disabled="@Locked"
+                              Value="@Session.ParentFolder" ValueChanged="@((string folder) => Session.ParentFolder = folder)" />
+            }
+            else
+            {
+                <FluentTextInput Label="Parent folder" Width="100%" ReadOnly="true" Value="@Session.ParentFolder"
+                                 Placeholder="Choose a folder" />
+            }
+            <FluentButton Disabled="@Locked" OnClick="ChooseParentFolderAsync">Choose…</FluentButton>
+        </div>
+        <p class="settings-help">
+            @if (Session.ParentFolderProblem is { } parentProblem && Session.ParentFolder is not null)
+            {
+                <span class="error">@parentProblem</span>
+            }
+            else if (Session.ParentFolder is null)
+            {
+                <text>
+                    There are no Monitored Folders, so choose a folder. Monitored Folders are set in
+                    <FluentLink Href="@AppRoutes.SettingsRepositories">Settings › Repositories</FluentLink>.
+                </text>
+            }
+            else if (Session.MonitoredFolder is not null)
+            {
+                <text>In a Monitored Folder, so Tammi finds the clone there.</text>
+            }
+            else
+            {
+                <text>
+                    Outside the Monitored Folders, so the clone is added to the local repositories in
+                    <FluentLink Href="@AppRoutes.SettingsRepositories">Settings › Repositories</FluentLink>.
+                </text>
+            }
+        </p>
+
+        <FluentTextInput Label="Folder name" AutoComplete="off" Width="100%" Immediate="true" Spellcheck="false"
+                         Disabled="@Locked" @bind-Value="Session.FolderName"
+                         MessageCondition="FluentFieldCondition.Always"
+                         MessageState="@(Session.FolderNameProblem is null ? null : MessageState.Error)"
+                         Message="@Session.FolderNameProblem" />
+
+        <FluentRadioGroup TValue="CloneProtocol" Label="Clone over" Disabled="@Locked"
+                          Value="@Session.Protocol" ValueChanged="@((CloneProtocol protocol) => Session.Protocol = protocol)">
+            <FluentRadio Value="@CloneProtocol.Ssh" Label="SSH" Disabled="@(Session.SshUrl is null)" />
+            <FluentRadio Value="@CloneProtocol.Https" Label="HTTPS" Disabled="@(Session.HttpsUrl is null)" />
+        </FluentRadioGroup>
+
+        <dl class="workspace-details-facts">
+            <dt>URL</dt>
+            <dd class="selectable">@(Session.Url ?? "None")</dd>
+            <dt>Clone folder</dt>
+            <dd class="selectable">@(Session.Path ?? "Choose a parent folder and folder name.")</dd>
+        </dl>
+        @if (!Session.IsCloning && Session.Cloned is null && Session.Path is not null && Session.Problem is { } problem)
+        {
+            <p class="error">@problem</p>
+        }
+    </div>
+
+    @if (Session.IsCloning)
+    {
+        <div class="repository-clone-progress" aria-live="polite">
+            <FluentProgressBar Width="100%" />
+            <p class="selectable">@(Session.IsCancelling ? "Cancelling…" : Session.Progress ?? "Cloning…")</p>
+        </div>
+    }
+
+    @if (Session.Failure is { } failure)
+    {
+        <PanelMessage Title="@(failure.WasCancelled ? "The clone was cancelled" : "Couldn't clone the repository")">
+            <p>@failure.Message</p>
+            @if (failure.CleanupProblems.Count > 0)
+            {
+                <ul>
+                    @foreach (var cleanupProblem in failure.CleanupProblems)
+                    {
+                        <li>@cleanupProblem</li>
+                    }
+                </ul>
+            }
+            else
+            {
+                <p>The partial clone has been removed.</p>
+            }
+        </PanelMessage>
+    }
+
+    <div class="workspace-details-actions">
+        @if (Session.IsCloning)
+        {
+            <FluentButton Disabled="@Session.IsCancelling" OnClick="Session.Cancel">
+                @(Session.IsCancelling ? "Cancelling…" : "Cancel")
+            </FluentButton>
+        }
+        else
+        {
+            <FluentButton Type="ButtonType.Submit" Appearance="ButtonAppearance.Primary" Disabled="@(!Session.CanClone)">
+                Clone
+            </FluentButton>
+            <FluentButton OnClick="OnCancel">Cancel</FluentButton>
+        }
+    </div>
+</form>
+
+@code {
+    /// <summary>
+    /// The clone's choices and state.
+    /// </summary>
+    [Parameter, EditorRequired]
+    public RepositoryCloneSession Session { get; set; } = null!;
+
+    /// <summary>
+    /// Called with the clone's path once the repository is cloned and the catalogue scanned again.
+    /// </summary>
+    [Parameter]
+    public EventCallback<string> OnCloned { get; set; }
+
+    /// <summary>
+    /// Called when the user closes the form without cloning.
+    /// </summary>
+    [Parameter]
+    public EventCallback OnCancel { get; set; }
+
+    private RepositoryCloneSession? _subscribed;
+    private bool _disposed;
+
+    // The choices can't change while the clone runs.
+    private bool Locked => Session.IsCloning;
+
+    protected override void OnParametersSet()
+    {
+        if (ReferenceEquals(_subscribed, Session))
+        {
+            return;
+        }
+
+        if (_subscribed is not null)
+        {
+            _subscribed.Changed -= OnSessionChanged;
+        }
+
+        _subscribed = Session;
+        Session.Changed += OnSessionChanged;
+    }
+
+    public void Dispose()
+    {
+        _disposed = true;
+        if (_subscribed is not null)
+        {
+            _subscribed.Changed -= OnSessionChanged;
+        }
+    }
+
+    private void OnSessionChanged() => _ = InvokeAsync(StateHasChanged);
+
+    private async Task CloneAsync()
+    {
+        // The clone carries on if the form goes (e.g. the user switches tab), and the session keeps its result.
+        if (await Session.CloneAsync() && Session.Cloned is { } path && !_disposed)
+        {
+            await OnCloned.InvokeAsync(path);
+        }
+    }
+
+    private async Task ChooseParentFolderAsync()
+    {
+        var folder = await FolderPicker.PickFolderAsync(new FolderPickerOptions
+        {
+            Title = $"Choose where to clone {Session.Repository.FullName}",
+            InitialDirectory = Directory.Exists(Session.ParentFolder) ? Session.ParentFolder : null,
+        });
+        if (folder is not null)
+        {
+            Session.ChooseParentFolder(folder);
+        }
+    }
+}

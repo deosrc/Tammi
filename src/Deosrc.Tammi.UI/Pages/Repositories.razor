@@ -7,151 +7,179 @@
 @inject Deosrc.Tammi.UI.Workspaces.WorkspaceViewState ViewState
 
 @* The Repository Catalogue: its Local Repositories with their git state, outside any workspace, and its Remote-only
-   Repositories, with the integrations each is part of. *@
-<div class="page">
-    <div class="page-header">
-        <h1>Repositories</h1>
-        <div class="page-header-actions">
-            @if (State.Rows.Count > 0 || State.IsLoading)
-            {
-                @* Adds the Remote-only Repositories to the cloned ones; it doesn't narrow the list to them. Off by
-                   default. *@
-                <FluentSwitch Class="repositories-remote-switch" Label="Also show remote-only"
-                              title="Also list the repositories your integrations know about that aren't cloned yet"
-                              @bind-Value="State.IncludeRemoteOnly" />
-                @* Focused when the tab opens, so typing filters the list straight away. *@
-                <AutofocusTextInput Class="page-header-search" TextInputType="TextInputType.Search"
-                                 aria-label="Filter repositories" AutoComplete="off" Autofocus="true" Immediate="true"
-                                 Placeholder="Filter by name" @bind-Value="State.Filter" />
-            }
-            <FluentButton IconOnly="true" Loading="@State.IsLoading" IconStart="@(new Icons.Regular.Size16.ArrowSync())"
-                          Title="Scan for repositories again and read their status again" aria-label="Refresh"
-                          OnClick="State.RescanAndRefreshAsync" />
-            <FluentAnchorButton IconOnly="true" Href="@AppRoutes.SettingsRepositories"
-                                IconStart="@(new Icons.Regular.Size16.Settings())" Title="Repository settings"
-                                aria-label="Repository settings" />
-        </div>
-    </div>
-    @if (State.IsLoading)
-    {
-        @* Shown while the catalogue is scanned, its integrations are read or repositories' git status is read. The
-           rows appear as each part arrives. *@
-        <FluentProgressBar Class="repositories-loading" aria-label="Reading repositories"
-                           title="@LoadingText" />
-    }
-    <p class="settings-help repositories-help">
-        Here you can find all of the repositories Tammi knows about, details about their primary clone, and the number
-        of workspaces configured on the repository. Turn on Also show remote-only to add the repositories your
-        integrations list that aren't cloned yet, marked Remote. Select a cloned repository to open it.
-    </p>
-    @foreach (var problem in State.Problems)
-    {
-        <PanelMessage @key="problem.IntegrationId" Intent="MessageBarIntent.Warning"
-                      Title="@($"Couldn't read the repositories of {problem.Source}")">
-            <CopyOnClick Block="true">@problem.Message</CopyOnClick>
-        </PanelMessage>
-    }
-    @if (State.Rows.Count == 0 && !State.IsLoading)
-    {
-        <p class="placeholder">
-            No repositories yet. Add monitored folders or repositories in
-            <FluentLink Href="@AppRoutes.SettingsRepositories">Settings</FluentLink>.
+   Repositories, with the integrations each is part of. A Remote-only Repository's Clone button shows the clone's form
+   in place of the list. *@
+@if (State.CloneSession is { Cloned: null } clone)
+{
+    <div class="page">
+        <h1>Clone @clone.Repository.FullName</h1>
+        <p class="settings-help settings-intro">
+            Clones the repository to a folder on this computer, making it a Local Repository that workspaces can use.
         </p>
-    }
-    else
-    {
-        var rows = FilteredRows;
-        if (rows.Count == 0 && State.Rows.Count > 0)
+        <RepositoryCloneForm Session="clone" OnCancel="State.CloseClone" />
+    </div>
+}
+else
+{
+    <div class="page">
+        <div class="page-header">
+            <h1>Repositories</h1>
+            <div class="page-header-actions">
+                @if (State.Rows.Count > 0 || State.IsLoading)
+                {
+                    @* Adds the Remote-only Repositories to the cloned ones; it doesn't narrow the list to them. Off by
+                       default. *@
+                    <FluentSwitch Class="repositories-remote-switch" Label="Also show remote-only"
+                                  title="Also list the repositories your integrations know about that aren't cloned yet"
+                                  @bind-Value="State.IncludeRemoteOnly" />
+                    @* Focused when the tab opens, so typing filters the list straight away. *@
+                    <AutofocusTextInput Class="page-header-search" TextInputType="TextInputType.Search"
+                                     aria-label="Filter repositories" AutoComplete="off" Autofocus="true" Immediate="true"
+                                     Placeholder="Filter by name" @bind-Value="State.Filter" />
+                }
+                <FluentButton IconOnly="true" Loading="@State.IsLoading" IconStart="@(new Icons.Regular.Size16.ArrowSync())"
+                              Title="Scan for repositories again and read their status again" aria-label="Refresh"
+                              OnClick="State.RescanAndRefreshAsync" />
+                <FluentAnchorButton IconOnly="true" Href="@AppRoutes.SettingsRepositories"
+                                    IconStart="@(new Icons.Regular.Size16.Settings())" Title="Repository settings"
+                                    aria-label="Repository settings" />
+            </div>
+        </div>
+        @if (State.IsLoading)
+        {
+            @* Shown while the catalogue is scanned, its integrations are read or repositories' git status is read. The
+               rows appear as each part arrives. *@
+            <FluentProgressBar Class="repositories-loading" aria-label="Reading repositories"
+                               title="@LoadingText" />
+        }
+        <p class="settings-help repositories-help">
+            Here you can find all of the repositories Tammi knows about, details about their primary clone, and the number
+            of workspaces configured on the repository. Turn on Also show remote-only to add the repositories your
+            integrations list that aren't cloned yet, marked Remote, and clone them. Select a cloned repository to open it.
+        </p>
+        @if (State.CloneSession is { Cloned: { } clonedPath } cloned)
+        {
+            <PanelMessage Intent="MessageBarIntent.Success" Title="@($"Cloned {cloned.Repository.FullName}")"
+                          OnDismiss="State.CloseClone">
+                <span class="selectable">@clonedPath</span>
+            </PanelMessage>
+        }
+        @foreach (var problem in State.Problems)
+        {
+            <PanelMessage @key="problem.IntegrationId" Intent="MessageBarIntent.Warning"
+                          Title="@($"Couldn't read the repositories of {problem.Source}")">
+                <CopyOnClick Block="true">@problem.Message</CopyOnClick>
+            </PanelMessage>
+        }
+        @if (State.Rows.Count == 0 && !State.IsLoading)
         {
             <p class="placeholder">
-                @(!State.IncludeRemoteOnly && State.Rows.Any(row => row.IsRemoteOnly)
-                    ? "No cloned repositories match. Turn on Also show remote-only to include repositories that aren't cloned yet."
-                    : "No repositories match.")
+                No repositories yet. Add monitored folders or repositories in
+                <FluentLink Href="@AppRoutes.SettingsRepositories">Settings</FluentLink>.
             </p>
         }
         else
         {
-            @* A Local Repository's row opens its git graph, once it's read and has no problem. *@
-            <FluentDataGrid Items="@rows.AsQueryable()" ItemKey="@(row => row.Key)" ShowHover="true"
-                            RowClass="@(row => CanOpen(row) ? "repository-row-open" : null)"
-                            GridTemplateColumns="2fr 1.2fr 1.5fr 1fr 0.7fr 0.7fr 0.8fr"
-                            OnRowClick="@((FluentDataGridRow<RepositoryListRow> row) => OpenGit(row.Item))"
-                            aria-label="Repositories">
-                <TemplateColumn Title="Name" Tooltip="true" TooltipText="@(row => NameTooltip(row))">
-                    @context.Name
-                </TemplateColumn>
-                <TemplateColumn Title="Integration" Tooltip="true" TooltipText="@(row => IntegrationTooltip(row))">
-                    @if (context.Integrations.Count == 0 && context.IntegrationsPending)
-                    {
-                        <FluentSkeleton Width="60px" />
-                    }
-                    else
-                    {
-                        @string.Join(", ", context.Integrations)
-                    }
-                </TemplateColumn>
-                <TemplateColumn Title="Branch">
-                    @if (context.IsRemoteOnly)
-                    {
-                        @* A Remote-only Repository has no clone, so no git state, in this or the columns after it. *@
-                        <FluentBadge Appearance="BadgeAppearance.Tint" Color="BadgeColor.Informative"
-                                     title="Known only through an integration: it has no clone on disk">Remote</FluentBadge>
-                    }
-                    else if (!context.IsLoaded)
-                    {
-                        <FluentSkeleton Width="80px" />
-                    }
-                    else if (context.Problem is { } problem)
-                    {
-                        @* An unreadable repository's problem takes the place of its status. *@
-                        <CopyOnClick><span class="error" title="@problem">@problem</span></CopyOnClick>
-                    }
-                    else
-                    {
-                        @(context.Status?.Branch ?? "(detached)")
-                    }
-                </TemplateColumn>
-                <TemplateColumn Title="Changes">
-                    @if (!context.IsLoaded)
-                    {
-                        <FluentSkeleton Width="60px" />
-                    }
-                    else if (context.Problem is null && context.Status is { } status
-                             && GitStatusText.UncommittedChangeCount(status) > 0)
-                    {
-                        <FluentBadge Appearance="BadgeAppearance.Tint" Color="BadgeColor.Warning">Local changes</FluentBadge>
-                    }
-                </TemplateColumn>
-                <TemplateColumn Title="Ahead">
-                    @if (!context.IsLoaded)
-                    {
-                        <FluentSkeleton Width="40px" />
-                    }
-                    else if (!context.IsRemoteOnly && context.Problem is null)
-                    {
-                        <GitSyncChips Ahead="context.Status?.AheadBy ?? 0" Behind="0" Upstream="@context.Status?.Upstream" Inline="true" />
-                    }
-                </TemplateColumn>
-                <TemplateColumn Title="Behind">
-                    @if (!context.IsLoaded)
-                    {
-                        <FluentSkeleton Width="40px" />
-                    }
-                    else if (!context.IsRemoteOnly && context.Problem is null)
-                    {
-                        <GitSyncChips Ahead="0" Behind="context.Status?.BehindBy ?? 0" Upstream="@context.Status?.Upstream" Inline="true" />
-                    }
-                </TemplateColumn>
-                <TemplateColumn Title="Workspaces">
-                    @if (!context.IsRemoteOnly && context.IsLoaded && context.Problem is null)
-                    {
-                        @context.WorkspaceCount
-                    }
-                </TemplateColumn>
-            </FluentDataGrid>
+            var rows = FilteredRows;
+            if (rows.Count == 0 && State.Rows.Count > 0)
+            {
+                <p class="placeholder">
+                    @(!State.IncludeRemoteOnly && State.Rows.Any(row => row.IsRemoteOnly)
+                        ? "No cloned repositories match. Turn on Also show remote-only to include repositories that aren't cloned yet."
+                        : "No repositories match.")
+                </p>
+            }
+            else
+            {
+                @* A Local Repository's row opens its git graph, once it's read and has no problem. *@
+                <FluentDataGrid Items="@rows.AsQueryable()" ItemKey="@(row => row.Key)" ShowHover="true"
+                                RowClass="@(row => CanOpen(row) ? "repository-row-open" : null)"
+                                GridTemplateColumns="2fr 1.2fr 1.5fr 1fr 0.7fr 0.7fr 0.8fr 0.7fr"
+                                OnRowClick="@((FluentDataGridRow<RepositoryListRow> row) => OpenGit(row.Item))"
+                                aria-label="Repositories">
+                    <TemplateColumn Title="Name" Tooltip="true" TooltipText="@(row => NameTooltip(row))">
+                        @context.Name
+                    </TemplateColumn>
+                    <TemplateColumn Title="Integration" Tooltip="true" TooltipText="@(row => IntegrationTooltip(row))">
+                        @if (context.Integrations.Count == 0 && context.IntegrationsPending)
+                        {
+                            <FluentSkeleton Width="60px" />
+                        }
+                        else
+                        {
+                            @string.Join(", ", context.Integrations)
+                        }
+                    </TemplateColumn>
+                    <TemplateColumn Title="Branch">
+                        @if (context.IsRemoteOnly)
+                        {
+                            @* A Remote-only Repository has no clone, so no git state, in this or the columns after it. *@
+                            <FluentBadge Appearance="BadgeAppearance.Tint" Color="BadgeColor.Informative"
+                                         title="Known only through an integration: it has no clone on disk">Remote</FluentBadge>
+                        }
+                        else if (!context.IsLoaded)
+                        {
+                            <FluentSkeleton Width="80px" />
+                        }
+                        else if (context.Problem is { } problem)
+                        {
+                            @* An unreadable repository's problem takes the place of its status. *@
+                            <CopyOnClick><span class="error" title="@problem">@problem</span></CopyOnClick>
+                        }
+                        else
+                        {
+                            @(context.Status?.Branch ?? "(detached)")
+                        }
+                    </TemplateColumn>
+                    <TemplateColumn Title="Changes">
+                        @if (!context.IsLoaded)
+                        {
+                            <FluentSkeleton Width="60px" />
+                        }
+                        else if (context.Problem is null && context.Status is { } status
+                                 && GitStatusText.UncommittedChangeCount(status) > 0)
+                        {
+                            <FluentBadge Appearance="BadgeAppearance.Tint" Color="BadgeColor.Warning">Local changes</FluentBadge>
+                        }
+                    </TemplateColumn>
+                    <TemplateColumn Title="Ahead">
+                        @if (!context.IsLoaded)
+                        {
+                            <FluentSkeleton Width="40px" />
+                        }
+                        else if (!context.IsRemoteOnly && context.Problem is null)
+                        {
+                            <GitSyncChips Ahead="context.Status?.AheadBy ?? 0" Behind="0" Upstream="@context.Status?.Upstream" Inline="true" />
+                        }
+                    </TemplateColumn>
+                    <TemplateColumn Title="Behind">
+                        @if (!context.IsLoaded)
+                        {
+                            <FluentSkeleton Width="40px" />
+                        }
+                        else if (!context.IsRemoteOnly && context.Problem is null)
+                        {
+                            <GitSyncChips Ahead="0" Behind="context.Status?.BehindBy ?? 0" Upstream="@context.Status?.Upstream" Inline="true" />
+                        }
+                    </TemplateColumn>
+                    <TemplateColumn Title="Workspaces">
+                        @if (!context.IsRemoteOnly && context.IsLoaded && context.Problem is null)
+                        {
+                            @context.WorkspaceCount
+                        }
+                    </TemplateColumn>
+                    <TemplateColumn Title="">
+                        @if (context.RemoteOnly is { } remoteOnly)
+                        {
+                            <FluentButton Size="ButtonSize.Small" Title="@($"Clone {remoteOnly.FullName} to this computer")"
+                                          OnClick="() => State.StartClone(remoteOnly)">Clone…</FluentButton>
+                        }
+                    </TemplateColumn>
+                </FluentDataGrid>
+            }
         }
-    }
-</div>
+    </div>
+}
 
 @code {
     private IReadOnlyList<RepositoryListRow> FilteredRows

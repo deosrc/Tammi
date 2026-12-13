@@ -13,4 +13,7 @@ public enum GitSyncOperation
 
     /// <summary>Uploads the checked-out branch's commits to its remote.</summary>
     Push,
+
+    /// <summary>Copies a remote repository to a new folder (see <see cref="Catalogue.RepositoryCloner"/>).</summary>
+    Clone,
 }
