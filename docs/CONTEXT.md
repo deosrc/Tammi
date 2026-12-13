@@ -37,7 +37,7 @@ with a view of their git state, AI agents working on the tasks, and shortcuts in
 | **Remote-only Repository** | A catalogue repository known only through an integration, with no clone on disk yet. It must be cloned, which makes it a Local Repository, before it can be added to a workspace. |
 | **Workspace Worktree** | A `git worktree` of a Local Repository, created inside the Workspace Folder. This is how a repository is included in a workspace. |
 | **Git Graph** | A repository's (or submodule's) commits drawn as lanes, with their branches and tags, shown as a main area tab in the Workspace View. |
-| **Repositories Tab** | The fixed tab next to Home. It lists the Repository Catalogue, each repository once, with the integration(s) it's part of (none for a clone no integration lists). A Local Repository has its git state (branch, changes, ahead, behind and workspace count) and opens its Git Graph in a tab without a workspace. That graph always shows everything, so it has no workspace branch toggle. A Remote-only Repository is marked as remote: it has no git state and doesn't open a Git Graph. Integrations whose repositories couldn't be read are listed above the table. |
+| **Repositories Tab** | The fixed tab next to Home. It lists the Repository Catalogue, each repository once, with the integration(s) it's part of (none for a clone no integration lists). A Local Repository has its git state (branch, changes, ahead, behind and workspace count) and opens its Git Graph in a tab without a workspace. That graph always shows everything, so it has no workspace branch toggle. Remote-only Repositories are listed too, marked as remote, when the **Also show remote-only** switch beside the name filter is on (it's off by default, and adds them rather than showing only them): they have no git state and don't open a Git Graph. Integrations whose repositories couldn't be read are listed above the table. |
 | **Pull Request** | A request, on the service hosting a repository (e.g. a GitHub pull request), to merge a branch into another. It's a draft, open, merged or closed (declined), and its checks (e.g. CI builds) passed, are in progress or failed. Tammi shows those from each workspace branch. |
 | **Integration** | A connection to an external service (Bitbucket, GitHub, JIRA, …). It can provide tasks, repositories or both. |
 | **Agent** | An AI coding agent session that runs in the context of a workspace. It can be started, interacted with and stopped. |
@@ -316,7 +316,8 @@ repositories…**, a flow of two steps that reuse the Create Workspace steps for
   - View Options shows the status order beside the other options when the window is wide enough.
   - Clicking a workspace's card opens it. There is no Open button.
 - **Header:** Home's header has, in order, the search box, the View Options button (a cog) and the New workspace
-  button (a plus). The Repositories Tab's name filter sits in the same place in its header, before its buttons.
+  button (a plus). The Repositories Tab's name filter sits in the same place in its header, after its Also show
+  remote-only switch and before its buttons.
 - **Search:** the search box narrows the workspaces, and the tabs and groups and their counts, to the ones that
   match as the user types. Each word must be found, ignoring case, in the workspace's name, a task key (e.g.
   `acme/api#42`), or a repository's folder name or branch; a workspace that can't be read matches by its name only. The

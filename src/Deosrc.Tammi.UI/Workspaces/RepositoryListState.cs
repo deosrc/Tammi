@@ -45,6 +45,12 @@ public sealed class RepositoryListState : IDisposable
     public string Filter { get; set; } = "";
 
     /// <summary>
+    /// Whether the Repositories page lists the Remote-only Repositories as well as the Local ones. Off until the user
+    /// turns it on, and kept here, like <see cref="Filter"/>, so it's still set when the user comes back to the tab.
+    /// </summary>
+    public bool IncludeRemoteOnly { get; set; }
+
+    /// <summary>
     /// Whether the rows are being read.
     /// </summary>
     public bool IsLoading { get; private set; }

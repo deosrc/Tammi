@@ -14,6 +14,11 @@
         <div class="page-header-actions">
             @if (State.Rows.Count > 0 || State.IsLoading)
             {
+                @* Adds the Remote-only Repositories to the cloned ones; it doesn't narrow the list to them. Off by
+                   default. *@
+                <FluentSwitch Class="repositories-remote-switch" Label="Also show remote-only"
+                              title="Also list the repositories your integrations know about that aren't cloned yet"
+                              @bind-Value="State.IncludeRemoteOnly" />
                 @* Focused when the tab opens, so typing filters the list straight away. *@
                 <AutofocusTextInput Class="page-header-search" TextInputType="TextInputType.Search"
                                  aria-label="Filter repositories" AutoComplete="off" Autofocus="true" Immediate="true"
@@ -29,8 +34,8 @@
     </div>
     <p class="settings-help repositories-help">
         Here you can find all of the repositories Tammi knows about, details about their primary clone, and the number
-        of workspaces configured on the repository. Repositories your integrations list that aren't cloned yet are
-        marked Remote. Select a cloned repository to open it.
+        of workspaces configured on the repository. Turn on Also show remote-only to add the repositories your
+        integrations list that aren't cloned yet, marked Remote. Select a cloned repository to open it.
     </p>
     @foreach (var problem in State.Problems)
     {
@@ -51,7 +56,11 @@
         var rows = FilteredRows;
         if (rows.Count == 0 && State.Rows.Count > 0)
         {
-            <p class="placeholder">No repositories match.</p>
+            <p class="placeholder">
+                @(!State.IncludeRemoteOnly && State.Rows.Any(row => row.IsRemoteOnly)
+                    ? "No cloned repositories match. Turn on Also show remote-only to include repositories that aren't cloned yet."
+                    : "No repositories match.")
+            </p>
         }
         else
         {
@@ -136,9 +145,12 @@
         get
         {
             var filter = State.Filter.Trim();
-            return filter.Length == 0
-                ? State.Rows
-                : [.. State.Rows.Where(row => row.Name.Contains(filter, StringComparison.CurrentCultureIgnoreCase))];
+            return
+            [
+                .. State.Rows.Where(row =>
+                    (State.IncludeRemoteOnly || !row.IsRemoteOnly)
+                    && (filter.Length == 0 || row.Name.Contains(filter, StringComparison.CurrentCultureIgnoreCase))),
+            ];
         }
     }
 
