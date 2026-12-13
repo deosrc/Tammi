@@ -6,13 +6,19 @@
 @inject NavigationManager Navigation
 @inject Deosrc.Tammi.UI.Workspaces.WorkspaceViewState ViewState
 
-@* The Repository Catalogue's Local Repositories with their git state, outside any workspace. *@
+@* The Repository Catalogue: its Local Repositories with their git state, outside any workspace, and its Remote-only
+   Repositories, with the integrations each is part of. *@
 <div class="page">
     <div class="page-header">
         <h1>Repositories</h1>
         <div class="page-header-actions">
             @if (State.Rows.Count > 0 || State.IsLoading)
             {
+                @* Adds the Remote-only Repositories to the cloned ones; it doesn't narrow the list to them. Off by
+                   default. *@
+                <FluentSwitch Class="repositories-remote-switch" Label="Also show remote-only"
+                              title="Also list the repositories your integrations know about that aren't cloned yet"
+                              @bind-Value="State.IncludeRemoteOnly" />
                 @* Focused when the tab opens, so typing filters the list straight away. *@
                 <AutofocusTextInput Class="page-header-search" TextInputType="TextInputType.Search"
                                  aria-label="Filter repositories" AutoComplete="off" Autofocus="true" Immediate="true"
@@ -26,10 +32,25 @@
                                 aria-label="Repository settings" />
         </div>
     </div>
+    @if (State.IsLoading)
+    {
+        @* Shown while the catalogue is scanned, its integrations are read or repositories' git status is read. The
+           rows appear as each part arrives. *@
+        <FluentProgressBar Class="repositories-loading" aria-label="Reading repositories"
+                           title="@LoadingText" />
+    }
     <p class="settings-help repositories-help">
         Here you can find all of the repositories Tammi knows about, details about their primary clone, and the number
-        of workspaces configured on the repository. Select a repository to open it.
+        of workspaces configured on the repository. Turn on Also show remote-only to add the repositories your
+        integrations list that aren't cloned yet, marked Remote. Select a cloned repository to open it.
     </p>
+    @foreach (var problem in State.Problems)
+    {
+        <PanelMessage @key="problem.IntegrationId" Intent="MessageBarIntent.Warning"
+                      Title="@($"Couldn't read the repositories of {problem.Source}")">
+            <CopyOnClick Block="true">@problem.Message</CopyOnClick>
+        </PanelMessage>
+    }
     @if (State.Rows.Count == 0 && !State.IsLoading)
     {
         <p class="placeholder">
@@ -42,21 +63,41 @@
         var rows = FilteredRows;
         if (rows.Count == 0 && State.Rows.Count > 0)
         {
-            <p class="placeholder">No repositories match.</p>
+            <p class="placeholder">
+                @(!State.IncludeRemoteOnly && State.Rows.Any(row => row.IsRemoteOnly)
+                    ? "No cloned repositories match. Turn on Also show remote-only to include repositories that aren't cloned yet."
+                    : "No repositories match.")
+            </p>
         }
         else
         {
-            @* A row opens the repository's git graph, once it's read and has no problem. *@
-            <FluentDataGrid Items="@rows.AsQueryable()" ItemKey="@(row => row.Repository.Path)" ShowHover="true"
+            @* A Local Repository's row opens its git graph, once it's read and has no problem. *@
+            <FluentDataGrid Items="@rows.AsQueryable()" ItemKey="@(row => row.Key)" ShowHover="true"
                             RowClass="@(row => CanOpen(row) ? "repository-row-open" : null)"
-                            GridTemplateColumns="2fr 1.5fr 1fr 0.7fr 0.7fr 0.8fr"
+                            GridTemplateColumns="2fr 1.2fr 1.5fr 1fr 0.7fr 0.7fr 0.8fr"
                             OnRowClick="@((FluentDataGridRow<RepositoryListRow> row) => OpenGit(row.Item))"
                             aria-label="Repositories">
-                <TemplateColumn Title="Name" Tooltip="true" TooltipText="@(row => row.Repository.Path)">
-                    @context.Repository.Name
+                <TemplateColumn Title="Name" Tooltip="true" TooltipText="@(row => NameTooltip(row))">
+                    @context.Name
+                </TemplateColumn>
+                <TemplateColumn Title="Integration" Tooltip="true" TooltipText="@(row => IntegrationTooltip(row))">
+                    @if (context.Integrations.Count == 0 && context.IntegrationsPending)
+                    {
+                        <FluentSkeleton Width="60px" />
+                    }
+                    else
+                    {
+                        @string.Join(", ", context.Integrations)
+                    }
                 </TemplateColumn>
                 <TemplateColumn Title="Branch">
-                    @if (!context.IsLoaded)
+                    @if (context.IsRemoteOnly)
+                    {
+                        @* A Remote-only Repository has no clone, so no git state, in this or the columns after it. *@
+                        <FluentBadge Appearance="BadgeAppearance.Tint" Color="BadgeColor.Informative"
+                                     title="Known only through an integration: it has no clone on disk">Remote</FluentBadge>
+                    }
+                    else if (!context.IsLoaded)
                     {
                         <FluentSkeleton Width="80px" />
                     }
@@ -86,7 +127,7 @@
                     {
                         <FluentSkeleton Width="40px" />
                     }
-                    else if (context.Problem is null)
+                    else if (!context.IsRemoteOnly && context.Problem is null)
                     {
                         <GitSyncChips Ahead="context.Status?.AheadBy ?? 0" Behind="0" Upstream="@context.Status?.Upstream" Inline="true" />
                     }
@@ -96,13 +137,13 @@
                     {
                         <FluentSkeleton Width="40px" />
                     }
-                    else if (context.Problem is null)
+                    else if (!context.IsRemoteOnly && context.Problem is null)
                     {
                         <GitSyncChips Ahead="0" Behind="context.Status?.BehindBy ?? 0" Upstream="@context.Status?.Upstream" Inline="true" />
                     }
                 </TemplateColumn>
                 <TemplateColumn Title="Workspaces">
-                    @if (context.IsLoaded && context.Problem is null)
+                    @if (!context.IsRemoteOnly && context.IsLoaded && context.Problem is null)
                     {
                         @context.WorkspaceCount
                     }
@@ -118,9 +159,12 @@
         get
         {
             var filter = State.Filter.Trim();
-            return filter.Length == 0
-                ? State.Rows
-                : [.. State.Rows.Where(row => row.Repository.Name.Contains(filter, StringComparison.CurrentCultureIgnoreCase))];
+            return
+            [
+                .. State.Rows.Where(row =>
+                    (State.IncludeRemoteOnly || !row.IsRemoteOnly)
+                    && (filter.Length == 0 || row.Name.Contains(filter, StringComparison.CurrentCultureIgnoreCase))),
+            ];
         }
     }
 
@@ -134,16 +178,35 @@
 
     private void OnStateChanged() => _ = InvokeAsync(StateHasChanged);
 
-    private static bool CanOpen(RepositoryListRow row) => row.IsLoaded && row.Problem is null;
+    /// <summary>
+    /// What's still being read, for the progress bar's tooltip.
+    /// </summary>
+    private string LoadingText => State.PendingIntegrations.Count > 0
+        ? $"Reading repositories from {string.Join(", ", State.PendingIntegrations)}"
+        : "Reading repositories";
+
+    private static bool CanOpen(RepositoryListRow row) => row.Repository is not null && row.IsLoaded && row.Problem is null;
+
+    /// <summary>
+    /// A Local Repository's path, or a Remote-only Repository's owner and name.
+    /// </summary>
+    private static string NameTooltip(RepositoryListRow row) => row.Repository?.Path ?? row.RemoteOnly?.FullName ?? "";
+
+    /// <summary>
+    /// Each integration repository the row is, or matches, e.g. <c>GitHub: acme/api</c>, one to a line.
+    /// </summary>
+    private string IntegrationTooltip(RepositoryListRow row) =>
+        string.Join("\n", row.IntegrationRepositories.Select(repository =>
+            $"{State.IntegrationNameOf(repository.Source)}: {repository.FullName}"));
 
     private void OpenGit(RepositoryListRow? row)
     {
-        if (row is null || !CanOpen(row))
+        if (row?.Repository is not { } repository || !CanOpen(row))
         {
             return;
         }
 
-        GitGraphs.OpenRepository(row.Repository.Path);
-        Navigation.NavigateTo(ViewState.RepositoryRouteOf(row.Repository.Path));
+        GitGraphs.OpenRepository(repository.Path);
+        Navigation.NavigateTo(ViewState.RepositoryRouteOf(repository.Path));
     }
 }

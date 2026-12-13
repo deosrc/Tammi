@@ -37,7 +37,7 @@ with a view of their git state, AI agents working on the tasks, and shortcuts in
 | **Remote-only Repository** | A catalogue repository known only through an integration, with no clone on disk yet. It must be cloned, which makes it a Local Repository, before it can be added to a workspace. |
 | **Workspace Worktree** | A `git worktree` of a Local Repository, created inside the Workspace Folder. This is how a repository is included in a workspace. |
 | **Git Graph** | A repository's (or submodule's) commits drawn as lanes, with their branches and tags, shown as a main area tab in the Workspace View. |
-| **Repositories Tab** | The fixed tab next to Home. It lists the Repository Catalogue with each Local Repository's git state (branch, changes, ahead, behind and workspace count) and opens its Git Graph in a tab without a workspace. That graph always shows everything, so it has no workspace branch toggle. |
+| **Repositories Tab** | The fixed tab next to Home. It lists the Repository Catalogue, each repository once, with the integration(s) it's part of (none for a clone no integration lists). A Local Repository has its git state (branch, changes, ahead, behind and workspace count) and opens its Git Graph in a tab without a workspace. That graph always shows everything, so it has no workspace branch toggle. Remote-only Repositories are listed too, marked as remote, when the **Also show remote-only** switch beside the name filter is on (it's off by default, and adds them rather than showing only them): they have no git state and don't open a Git Graph. Integrations whose repositories couldn't be read are listed above the table. While anything is still being gathered, a progress bar shows under the header, and rows appear as they're found: the Local Repositories once the local sources are scanned, each git state as it's read, and integration details and Remote-only Repositories as each integration is read. |
 | **Pull Request** | A request, on the service hosting a repository (e.g. a GitHub pull request), to merge a branch into another. It's a draft, open, merged or closed (declined), and its checks (e.g. CI builds) passed, are in progress or failed. Tammi shows those from each workspace branch. |
 | **Integration** | A connection to an external service (Bitbucket, GitHub, JIRA, …). It can provide tasks, repositories or both. |
 | **Agent** | An AI coding agent session that runs in the context of a workspace. It can be started, interacted with and stopped. |
@@ -173,14 +173,27 @@ listed once.
   repositories from the manually added ones.
 - Missing folders and repositories that can't be read are left out of the catalogue and shown on the Settings screen.
 - The catalogue is scanned when it's first needed, when the user asks (Refresh on the Repositories Tab), when the
-  Monitored Folders or manually added repositories change, and when folders appear in or disappear from a Monitored
-  Folder. Only a Monitored Folder's own entries are watched, not its subfolders, so watching a large clone folder
-  doesn't use up the platform's watch limits. A repository cloned deeper down is found by the next scan.
+  Monitored Folders or manually added repositories change, when folders appear in or disappear from a Monitored
+  Folder, and when integrations are added or removed. Only a Monitored Folder's own entries are watched, not its
+  subfolders, so watching a large clone folder doesn't use up the platform's watch limits. A repository cloned deeper
+  down is found by the next scan.
 
- A local clone and an integration repository are the
-same catalogue entry when any of the clone's remotes matches the integration repository's URL. URLs are
-normalised before comparing, so HTTPS and SSH forms match. A clone of a fork with an `upstream` remote
-therefore counts as a Local Repository for both the fork and the upstream repository.
+**Matching clones.** The catalogue also lists the repositories of each configured integration that provides them
+(GitHub, Bitbucket). A local clone and an integration repository are the same catalogue entry when any of the clone's
+remotes (fetch or push URL) matches one of the integration repository's clone URLs. URLs are compared by host and path,
+ignoring case, the scheme, the user, the port and a trailing `.git`, so HTTPS and SSH forms match.
+- Each entry is a **Local Repository** (it has a clone) or a **Remote-only Repository** (known only through an
+  integration).
+- A clone can match several integration repositories and still be one entry, with all of them: a clone of a fork with
+  an `upstream` remote counts as a Local Repository for both the fork and the upstream repository, and a clone can
+  match repositories of several integrations (e.g. github.com and a GitHub Enterprise Server).
+- Two clones of the same repository are both Local Repositories of it. Integration repositories no clone matches are
+  Remote-only Repositories, and the same repository listed by two integrations (the same clone URL) is one entry.
+- An integration whose repositories can't be read (e.g. its token was rejected or the service can't be reached) is
+  listed as a catalogue problem, and its repositories are left out. The Local Repositories are still listed.
+- The integrations are read at each scan, while the local sources are scanned. The catalogue is shown as soon as the
+  local sources are scanned, and again as each integration is read. While an integration is read again, its
+  repositories from the last scan are kept, so they don't disappear and come back.
 
 **Moved or deleted Local Repositories.** Tammi detects when a Workspace Worktree's Local Repository
 has been moved or deleted, and marks the workspace as broken on Home and in the Workspace View. It
@@ -305,7 +318,8 @@ repositories…**, a flow of two steps that reuse the Create Workspace steps for
   - View Options shows the status order beside the other options when the window is wide enough.
   - Clicking a workspace's card opens it. There is no Open button.
 - **Header:** Home's header has, in order, the search box, the View Options button (a cog) and the New workspace
-  button (a plus). The Repositories Tab's name filter sits in the same place in its header, before its buttons.
+  button (a plus). The Repositories Tab's name filter sits in the same place in its header, after its Also show
+  remote-only switch and before its buttons.
 - **Search:** the search box narrows the workspaces, and the tabs and groups and their counts, to the ones that
   match as the user types. Each word must be found, ignoring case, in the workspace's name, a task key (e.g.
   `acme/api#42`), or a repository's folder name or branch; a workspace that can't be read matches by its name only. The
