@@ -32,6 +32,13 @@
                                 aria-label="Repository settings" />
         </div>
     </div>
+    @if (State.IsLoading)
+    {
+        @* Shown while the catalogue is scanned, its integrations are read or repositories' git status is read. The
+           rows appear as each part arrives. *@
+        <FluentProgressBar Class="repositories-loading" aria-label="Reading repositories"
+                           title="@LoadingText" />
+    }
     <p class="settings-help repositories-help">
         Here you can find all of the repositories Tammi knows about, details about their primary clone, and the number
         of workspaces configured on the repository. Turn on Also show remote-only to add the repositories your
@@ -74,7 +81,14 @@
                     @context.Name
                 </TemplateColumn>
                 <TemplateColumn Title="Integration" Tooltip="true" TooltipText="@(row => IntegrationTooltip(row))">
-                    @string.Join(", ", context.Integrations)
+                    @if (context.Integrations.Count == 0 && context.IntegrationsPending)
+                    {
+                        <FluentSkeleton Width="60px" />
+                    }
+                    else
+                    {
+                        @string.Join(", ", context.Integrations)
+                    }
                 </TemplateColumn>
                 <TemplateColumn Title="Branch">
                     @if (context.IsRemoteOnly)
@@ -163,6 +177,13 @@
     public void Dispose() => State.Changed -= OnStateChanged;
 
     private void OnStateChanged() => _ = InvokeAsync(StateHasChanged);
+
+    /// <summary>
+    /// What's still being read, for the progress bar's tooltip.
+    /// </summary>
+    private string LoadingText => State.PendingIntegrations.Count > 0
+        ? $"Reading repositories from {string.Join(", ", State.PendingIntegrations)}"
+        : "Reading repositories";
 
     private static bool CanOpen(RepositoryListRow row) => row.Repository is not null && row.IsLoaded && row.Problem is null;
 

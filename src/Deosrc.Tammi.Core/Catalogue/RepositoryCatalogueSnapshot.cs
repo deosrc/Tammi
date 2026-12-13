@@ -38,7 +38,19 @@ public sealed record RepositoryCatalogueSnapshot
     public IReadOnlyList<CatalogueProblem> Problems { get; init; } = [];
 
     /// <summary>
-    /// When the scan finished, or <c>null</c> before the first scan.
+    /// The names of the integrations still being read, while a scan is running: their repositories are those from the
+    /// last scan, or none. Empty once the scan has finished.
+    /// </summary>
+    public IReadOnlyList<string> PendingIntegrations { get; init; } = [];
+
+    /// <summary>
+    /// Whether every source has been read: <see langword="false"/> for the catalogue shown while integrations are
+    /// still being read.
+    /// </summary>
+    public bool IsComplete => PendingIntegrations.Count == 0;
+
+    /// <summary>
+    /// When the scan finished, or <c>null</c> before the first scan and while integrations are still being read.
     /// </summary>
     public DateTimeOffset? ScannedAt { get; init; }
 

@@ -2143,8 +2143,9 @@ fluent-link {
   gap: var(--space-1);
 }
 
-/* Home's progress bar while workspace status is being read. */
-.home-refreshing {
+/* Home's progress bar while workspace status is being read, and the Repositories tab's while repositories are. */
+.home-refreshing,
+.repositories-loading {
   width: 100%;
 }
 

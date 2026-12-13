@@ -38,6 +38,10 @@ public sealed class RepositoryCatalogue : IRepositoryCatalogue, IDisposable
     private readonly Lock _watchLock = new();
     private readonly Dictionary<string, IDisposable> _watches = new(FileSystemPaths.Comparer);
     private volatile RepositoryCatalogueSnapshot? _current;
+    private volatile RepositoryCatalogueSnapshot? _progress;
+
+    // What each integration gave in the last scan that finished, by ID, shown while it's read again.
+    private Dictionary<string, IntegrationRead> _lastReads = new(StringComparer.Ordinal);
     private volatile GitSettings? _scannedSettings;
     private volatile bool _isScanning;
     private volatile bool _disposed;
@@ -66,7 +70,7 @@ public sealed class RepositoryCatalogue : IRepositoryCatalogue, IDisposable
     }
 
     /// <inheritdoc />
-    public RepositoryCatalogueSnapshot Current => _current ?? RepositoryCatalogueSnapshot.Empty;
+    public RepositoryCatalogueSnapshot Current => _progress ?? _current ?? RepositoryCatalogueSnapshot.Empty;
 
     /// <inheritdoc />
     public bool IsScanning => _isScanning;
@@ -102,14 +106,25 @@ public sealed class RepositoryCatalogue : IRepositoryCatalogue, IDisposable
             try
             {
                 long started = Stopwatch.GetTimestamp();
-                // The integrations are read while the local sources are scanned.
+                // The integrations are read while the local sources are scanned. Once those are scanned, the
+                // catalogue is shown as it is so far, and again as each integration is read.
                 var reads = integrations
-                    .Select(integration => ReadAsync(integration, cancellationToken))
+                    .Select(integration => (Integration: integration, Read: ReadAsync(integration, cancellationToken)))
                     .ToArray();
                 var local = await Task.Run(() => Scan(settings, _reader, cancellationToken), cancellationToken)
                     .ConfigureAwait(false);
-                var snapshot = Combine(local, await Task.WhenAll(reads).ConfigureAwait(false))
-                    with { ScannedAt = _timeProvider.GetUtcNow() };
+                var outstanding = reads.Select(read => read.Read).Where(read => !read.IsCompleted).ToList();
+                while (outstanding.Count > 0)
+                {
+                    _progress = Partial(local, reads);
+                    Changed?.Invoke();
+                    await Task.WhenAny(outstanding).ConfigureAwait(false);
+                    outstanding.RemoveAll(read => read.IsCompleted);
+                }
+
+                var results = await Task.WhenAll(reads.Select(read => read.Read)).ConfigureAwait(false);
+                var snapshot = Combine(local, results) with { ScannedAt = _timeProvider.GetUtcNow() };
+                _lastReads = results.ToDictionary(read => read.Id, StringComparer.Ordinal);
                 _logger.LogInformation(
                     "Scanned the Repository Catalogue: {Local} Local and {RemoteOnly} Remote-only Repositories in "
                     + "{Elapsed:0} ms.",
@@ -129,6 +144,7 @@ public sealed class RepositoryCatalogue : IRepositoryCatalogue, IDisposable
             }
             finally
             {
+                _progress = null;
                 _isScanning = false;
                 Changed?.Invoke();
             }
@@ -258,6 +274,46 @@ public sealed class RepositoryCatalogue : IRepositoryCatalogue, IDisposable
                     .Where(read => read.Problem is not null)
                     .Select(read => new CatalogueProblem(read.Name, read.Problem!) { IntegrationId = read.Id }),
             ],
+        };
+    }
+
+    /// <summary>
+    /// The catalogue while integrations are still being read: the local sources, matched to the integrations read so
+    /// far. An integration still being read keeps the repositories it had in the last scan, if it was read then, so
+    /// they don't disappear and come back.
+    /// </summary>
+    private RepositoryCatalogueSnapshot Partial(
+        RepositoryCatalogueSnapshot local,
+        IReadOnlyList<(IRepositoryIntegration Integration, Task<IntegrationRead> Read)> reads)
+    {
+        var available = new List<IntegrationRead>();
+        var pending = new List<IRepositoryIntegration>();
+        foreach (var (integration, read) in reads)
+        {
+            if (read.IsCompletedSuccessfully)
+            {
+                available.Add(read.Result);
+                continue;
+            }
+
+            pending.Add(integration);
+            if (_lastReads.TryGetValue(integration.Id, out var last) && last.Problem is null)
+            {
+                available.Add(last);
+            }
+        }
+
+        var snapshot = Combine(local, available);
+        var names = new Dictionary<string, string>(snapshot.IntegrationNames, StringComparer.Ordinal);
+        foreach (IRepositoryIntegration integration in pending)
+        {
+            names.TryAdd(integration.Id, integration.Name);
+        }
+
+        return snapshot with
+        {
+            IntegrationNames = names,
+            PendingIntegrations = [.. pending.Select(integration => integration.Name)],
         };
     }
 

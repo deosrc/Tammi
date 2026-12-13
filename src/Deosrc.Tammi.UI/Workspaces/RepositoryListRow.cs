@@ -26,6 +26,12 @@ public sealed record RepositoryListRow
     public IReadOnlyList<string> Integrations { get; init; } = [];
 
     /// <summary>
+    /// Whether integrations are still being read, so the repository may be part of more of them than
+    /// <see cref="Integrations"/> says yet.
+    /// </summary>
+    public bool IntegrationsPending { get; init; }
+
+    /// <summary>
     /// Whether the state has been read yet. Until then the row shows placeholders. A Remote-only Repository's row is
     /// always loaded.
     /// </summary>

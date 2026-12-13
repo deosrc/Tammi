@@ -154,6 +154,75 @@ public sealed class RepositoryCatalogueTests : IDisposable
     }
 
     [Fact]
+    public async Task RescanAsync_ShowsLocalRepositoriesBeforeIntegrationsAreRead()
+    {
+        string api = await InitAsync(Path.Combine("monitored", "api"));
+        await _repos.RunAsync(api, "remote", "add", "origin", "https://example.com/acme/api.git");
+        await SetSourcesAsync([Monitored], []);
+        var held = new HeldRepositoryIntegration(
+            "held",
+            new IntegrationRepository("held", "acme", "api", ["https://example.com/acme/api.git"]),
+            new IntegrationRepository("held", "acme", "web", ["https://example.com/acme/web.git"]));
+        _integrations.Add(held);
+        var partial = new TaskCompletionSource<RepositoryCatalogueSnapshot>(
+            TaskCreationOptions.RunContinuationsAsynchronously);
+        _catalogue.Changed += () =>
+        {
+            if (_catalogue.IsScanning && !_catalogue.Current.IsComplete)
+            {
+                partial.TrySetResult(_catalogue.Current);
+            }
+        };
+
+        var scan = _catalogue.RescanAsync(CancellationToken);
+        var shown = await partial.Task.WaitAsync(Timeout, CancellationToken);
+
+        Assert.Equal(api, Assert.Single(shown.Repositories).Path);
+        Assert.Empty(shown.Repositories[0].IntegrationRepositories);
+        Assert.Empty(shown.RemoteOnlyRepositories);
+        Assert.Equal([held.Name], shown.PendingIntegrations);
+        Assert.Null(shown.ScannedAt);
+        Assert.False(scan.IsCompleted);
+
+        held.Release();
+        var catalogue = await scan;
+
+        Assert.True(catalogue.IsComplete);
+        Assert.Equal("acme/api", Assert.Single(catalogue.Repositories[0].IntegrationRepositories).FullName);
+        Assert.Equal("acme/web", Assert.Single(catalogue.RemoteOnlyRepositories).FullName);
+        Assert.Same(catalogue, _catalogue.Current);
+    }
+
+    [Fact]
+    public async Task RescanAsync_WhileAnIntegrationIsReadAgain_KeepsItsRepositoriesFromTheLastScan()
+    {
+        var held = new HeldRepositoryIntegration(
+            "held", new IntegrationRepository("held", "acme", "web", ["https://example.com/acme/web.git"]));
+        _integrations.Add(held);
+        held.Release();
+        await _catalogue.GetAsync(CancellationToken);
+        held.Hold();
+        var partial = new TaskCompletionSource<RepositoryCatalogueSnapshot>(
+            TaskCreationOptions.RunContinuationsAsynchronously);
+        _catalogue.Changed += () =>
+        {
+            if (_catalogue.IsScanning && !_catalogue.Current.IsComplete)
+            {
+                partial.TrySetResult(_catalogue.Current);
+            }
+        };
+
+        var scan = _catalogue.RescanAsync(CancellationToken);
+        var shown = await partial.Task.WaitAsync(Timeout, CancellationToken);
+
+        Assert.Equal("acme/web", Assert.Single(shown.RemoteOnlyRepositories).FullName);
+        Assert.Equal([held.Name], shown.PendingIntegrations);
+
+        held.Release();
+        await scan;
+    }
+
+    [Fact]
     public async Task IntegrationAddedOrRemoved_Rescans()
     {
         await _catalogue.GetAsync(CancellationToken);

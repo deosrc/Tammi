@@ -5,10 +5,14 @@ using Deosrc.Tammi.Core.Workspaces;
 namespace Deosrc.Tammi.UI.Workspaces;
 
 /// <summary>
-/// The Repositories page's rows (the Repository Catalogue's Local and Remote-only Repositories) and name filter. They're kept here, not in the page, so coming back to the tab shows
-/// what was read last time, filtered as it was, straight away. The rows are read again when the user refreshes them or
-/// the catalogue is scanned again.
+/// The Repositories page's rows (the Repository Catalogue's Local and Remote-only Repositories) and name filter. They're
+/// kept here, not in the page, so coming back to the tab shows what was read last time, filtered as it was, straight
+/// away. The rows are read again when the user refreshes them or the catalogue is scanned again.
 /// </summary>
+/// <remarks>
+/// Rows are shown as soon as the catalogue has them: the Local Repositories once the local sources are scanned (each
+/// with its git status when that's read), then the integrations' repositories as each integration is read.
+/// </remarks>
 public sealed class RepositoryListState : IDisposable
 {
     private const int MaxParallelReads = 4;
@@ -17,7 +21,15 @@ public sealed class RepositoryListState : IDisposable
     private readonly IGitRepositoryReader _reader;
     private readonly IWorkspaceStore _workspaces;
     private readonly Lock _lock = new();
+    private readonly SemaphoreSlim _readSlots = new(MaxParallelReads, MaxParallelReads);
+
+    // The Local Repositories whose status the latest refresh has read or is reading, by path.
+    private readonly HashSet<string> _requested = new(StringComparer.Ordinal);
+    private readonly List<Task> _reads = [];
+    private Task<IReadOnlyList<WorkspaceListing>> _listings = Task.FromResult<IReadOnlyList<WorkspaceListing>>([]);
     private bool _started;
+    private bool _refreshing;
+    private int _pendingReads;
     private IReadOnlyDictionary<string, string> _integrationNames = new Dictionary<string, string>();
 
     public RepositoryListState(IRepositoryCatalogue catalogue, IGitRepositoryReader reader, IWorkspaceStore workspaces)
@@ -39,6 +51,11 @@ public sealed class RepositoryListState : IDisposable
     public IReadOnlyList<CatalogueProblem> Problems { get; private set; } = [];
 
     /// <summary>
+    /// The names of the integrations still being read, so their repositories aren't all in the rows yet.
+    /// </summary>
+    public IReadOnlyList<string> PendingIntegrations { get; private set; } = [];
+
+    /// <summary>
     /// The text the Repositories page's name filter holds, kept here so it's still there when the user comes back to
     /// the tab.
     /// </summary>
@@ -51,9 +68,10 @@ public sealed class RepositoryListState : IDisposable
     public bool IncludeRemoteOnly { get; set; }
 
     /// <summary>
-    /// Whether the rows are being read.
+    /// Whether anything is still being gathered: the catalogue is being scanned (its local sources or its
+    /// integrations), or repositories' git status is being read.
     /// </summary>
-    public bool IsLoading { get; private set; }
+    public bool IsLoading => _refreshing || _catalogue.IsScanning || Volatile.Read(ref _pendingReads) > 0;
 
     /// <summary>
     /// Raised when the rows change. It can be raised on any thread.
@@ -79,26 +97,81 @@ public sealed class RepositoryListState : IDisposable
     public Task RescanAndRefreshAsync() => RefreshAsync(rescan: true);
 
     /// <summary>
-    /// Reads every repository's state again, with the catalogue as it is, or scanned again first. The rows already
-    /// read stay until their new state arrives. Does nothing while the rows are being read.
+    /// Reads every repository's state again, with the catalogue as it is, or scanned again first. Rows are shown, and
+    /// their state read, as the catalogue finds them, and the rows already read stay until their new state arrives.
+    /// Does nothing while a refresh is running.
     /// </summary>
     public async Task RefreshAsync(bool rescan = false)
     {
         lock (_lock)
         {
-            if (IsLoading)
+            if (_refreshing)
             {
                 return;
             }
 
-            IsLoading = true;
+            _refreshing = true;
             _started = true;
+            _requested.Clear();
+            _listings = _workspaces.ListAsync();
         }
 
+        Changed?.Invoke();
         try
         {
-            var snapshot = rescan ? await _catalogue.RescanAsync() : await _catalogue.GetAsync();
-            var listings = await _workspaces.ListAsync();
+            var scan = rescan ? _catalogue.RescanAsync() : _catalogue.GetAsync();
+            if (!scan.IsCompleted)
+            {
+                // Show the catalogue as it is while it's scanned; its updates arrive through Changed.
+                Apply(_catalogue.Current);
+            }
+
+            Apply(await scan);
+            await WaitForReadsAsync();
+        }
+        finally
+        {
+            lock (_lock)
+            {
+                _refreshing = false;
+            }
+
+            Changed?.Invoke();
+        }
+    }
+
+    private void OnCatalogueChanged()
+    {
+        if (!_started)
+        {
+            return;
+        }
+
+        if (_catalogue.IsScanning)
+        {
+            // The local sources are scanned or an integration was read: show what's there so far.
+            Apply(_catalogue.Current);
+        }
+        else if (!_refreshing)
+        {
+            // A scan the page didn't ask for (e.g. the settings changed) finished: read everything again.
+            _ = RefreshAsync();
+        }
+        else
+        {
+            Changed?.Invoke();
+        }
+    }
+
+    /// <summary>
+    /// Shows <paramref name="snapshot"/>'s repositories, keeping the state already read, and starts reading the state of
+    /// the Local Repositories this refresh hasn't read yet.
+    /// </summary>
+    private void Apply(RepositoryCatalogueSnapshot snapshot)
+    {
+        lock (_lock)
+        {
+            bool pending = !snapshot.IsComplete;
             var previous = Rows.ToDictionary(row => row.Key);
             Rows =
             [
@@ -107,8 +180,11 @@ public sealed class RepositoryListState : IDisposable
                     {
                         var integrations = snapshot.IntegrationNamesOf(repository.IntegrationRepositories);
                         return previous.TryGetValue(repository.Path, out var old) && !old.IsRemoteOnly
-                            ? old with { Repository = repository, Integrations = integrations }
-                            : new RepositoryListRow { Repository = repository, Integrations = integrations };
+                            ? old with { Repository = repository, Integrations = integrations, IntegrationsPending = pending }
+                            : new RepositoryListRow
+                            {
+                                Repository = repository, Integrations = integrations, IntegrationsPending = pending,
+                            };
                     })
                     .Concat(snapshot.RemoteOnlyRepositories.Select(repository => new RepositoryListRow
                     {
@@ -120,50 +196,80 @@ public sealed class RepositoryListState : IDisposable
                     .ThenBy(row => row.IsRemoteOnly),
             ];
             Problems = [.. snapshot.Problems.Where(problem => problem.IntegrationId is not null)];
+            PendingIntegrations = snapshot.PendingIntegrations;
             _integrationNames = snapshot.IntegrationNames;
-            Changed?.Invoke();
 
-            await Parallel.ForEachAsync(
-                snapshot.Repositories,
-                new ParallelOptions { MaxDegreeOfParallelism = MaxParallelReads },
-                async (repository, _) =>
+            foreach (CatalogueRepository repository in snapshot.Repositories)
+            {
+                if (_requested.Add(repository.Path))
                 {
-                    var read = await ReadAsync(repository, listings);
-                    lock (_lock)
-                    {
-                        Rows =
-                        [
-                            .. Rows.Select(existing => existing.Repository?.Path == repository.Path
-                                ? existing with
-                                {
-                                    IsLoaded = true,
-                                    Status = read.Status,
-                                    WorkspaceCount = read.WorkspaceCount,
-                                    Problem = read.Problem,
-                                }
-                                : existing),
-                        ];
-                    }
+                    Interlocked.Increment(ref _pendingReads);
+                    _reads.Add(ReadAndShowAsync(repository, _listings));
+                }
+            }
+        }
 
-                    Changed?.Invoke();
-                });
+        Changed?.Invoke();
+    }
+
+    /// <summary>
+    /// Waits for the state reads started so far, and any they're joined by while waiting.
+    /// </summary>
+    private async Task WaitForReadsAsync()
+    {
+        while (true)
+        {
+            Task[] reads;
+            lock (_lock)
+            {
+                _reads.RemoveAll(read => read.IsCompleted);
+                if (_reads.Count == 0)
+                {
+                    return;
+                }
+
+                reads = [.. _reads];
+            }
+
+            await Task.WhenAll(reads);
+        }
+    }
+
+    private async Task ReadAndShowAsync(
+        CatalogueRepository repository,
+        Task<IReadOnlyList<WorkspaceListing>> listings)
+    {
+        await _readSlots.WaitAsync();
+        try
+        {
+            var read = await ReadAsync(repository, await listings);
+            lock (_lock)
+            {
+                Rows =
+                [
+                    .. Rows.Select(existing => existing.Repository?.Path == repository.Path
+                        ? existing with
+                        {
+                            IsLoaded = true,
+                            Status = read.Status,
+                            WorkspaceCount = read.WorkspaceCount,
+                            Problem = read.Problem,
+                        }
+                        : existing),
+                ];
+            }
         }
         finally
         {
-            IsLoading = false;
+            _readSlots.Release();
+            Interlocked.Decrement(ref _pendingReads);
             Changed?.Invoke();
         }
     }
 
-    private void OnCatalogueChanged()
-    {
-        if (_started && !_catalogue.IsScanning)
-        {
-            _ = RefreshAsync();
-        }
-    }
-
-    private async Task<(RepositoryStatus? Status, int WorkspaceCount, string? Problem)> ReadAsync(CatalogueRepository repository, IReadOnlyList<WorkspaceListing> listings)
+    private async Task<(RepositoryStatus? Status, int WorkspaceCount, string? Problem)> ReadAsync(
+        CatalogueRepository repository,
+        IReadOnlyList<WorkspaceListing> listings)
     {
         var workspaces = listings.Count(listing => listing.Workspace?.Repositories.Any(
             used => string.Equals(used.LocalRepositoryPath, repository.Path, StringComparison.Ordinal)) == true);
