@@ -3,7 +3,7 @@ namespace Deosrc.Tammi.Core.Integrations.GitHub;
 /// <summary>
 /// The GraphQL query for the Pull Requests from a branch of a repository, with the combined state of each one's checks.
 /// GitHub matches the branch by name only, whichever repository it's in, so each Pull Request's head repository is
-/// read too.
+/// read too. For a fork, the Pull Requests on the repository it was forked from are read in the same request.
 /// </summary>
 internal static class GitHubPullRequestsQuery
 {
@@ -15,18 +15,23 @@ internal static class GitHubPullRequestsQuery
     public const string Text = """
         query($owner: String!, $name: String!, $branch: String!, $first: Int!) {
           repository(owner: $owner, name: $name) {
-            nameWithOwner
-            pullRequests(headRefName: $branch, first: $first, orderBy: {field: CREATED_AT, direction: ASC}) {
-              nodes {
-                number
-                title
-                url
-                state
-                isDraft
-                reviewDecision
-                headRepository { url }
-                commits(last: 1) { nodes { commit { statusCheckRollup { state } } } }
-              }
+            ...branchPullRequests
+            parent { ...branchPullRequests }
+          }
+        }
+
+        fragment branchPullRequests on Repository {
+          nameWithOwner
+          pullRequests(headRefName: $branch, first: $first, orderBy: {field: CREATED_AT, direction: ASC}) {
+            nodes {
+              number
+              title
+              url
+              state
+              isDraft
+              reviewDecision
+              headRepository { url }
+              commits(last: 1) { nodes { commit { statusCheckRollup { state } } } }
             }
           }
         }
@@ -44,7 +49,13 @@ internal static class GitHubPullRequestsQuery
     /// <param name="PullRequests">
     /// Its Pull Requests from the branch, or <see langword="null"/> if the token can't read them.
     /// </param>
-    public sealed record Repository(string NameWithOwner, Connection<PullRequest>? PullRequests);
+    /// <param name="Parent">
+    /// The repository it was forked from, or <see langword="null"/> if it isn't a fork or that can't be read.
+    /// </param>
+    public sealed record Repository(
+        string NameWithOwner,
+        Connection<PullRequest>? PullRequests,
+        Repository? Parent = null);
 
     public sealed record Connection<TNode>(IReadOnlyList<TNode?>? Nodes);
 

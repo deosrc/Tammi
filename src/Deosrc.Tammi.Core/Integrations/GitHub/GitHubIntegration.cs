@@ -428,6 +428,10 @@ public sealed partial class GitHubIntegration
     /// can (fine-grained tokens: Commit statuses, and Checks where GitHub offers it), and are left out otherwise.
     /// </para>
     /// <para>
+    /// For a fork, the same request reads the Pull Requests on the repository it was forked from. They're left out if
+    /// the token can't read them.
+    /// </para>
+    /// <para>
     /// A repository that doesn't exist, or that the token can't see, has no Pull Requests. But when none of the
     /// repositories can be found, the token most likely wasn't given them (a fine-grained token only reaches the
     /// repositories chosen for it), so that's an <see cref="IntegrationPermissionException"/>.
@@ -443,6 +447,7 @@ public sealed partial class GitHubIntegration
 
         var pullRequests = new List<PullRequestInfo>();
         List<(string Owner, string Name)> repositories = RepositoriesOnThisServer(remoteUrls);
+        var listed = new HashSet<Uri>();
         int found = 0;
         foreach ((string owner, string name) in repositories)
         {
@@ -466,19 +471,15 @@ public sealed partial class GitHubIntegration
             }
 
             found++;
-            if (repository.PullRequests is not { } connection)
+            if (repository.PullRequests is null)
             {
                 throw new IntegrationPermissionException(Id, PullRequestPermissionMessage);
             }
 
-            foreach (GitHubPullRequestsQuery.PullRequest? pullRequest in connection.Nodes ?? [])
+            AddFromRemotes(repository);
+            if (repository.Parent is { } parent)
             {
-                if (pullRequest is not null
-                    && remoteUrls.Any(url => GitRemoteUrls.IsSameRepository(url, pullRequest.HeadRepository?.Url))
-                    && ToPullRequest(repository.NameWithOwner, pullRequest) is { } info)
-                {
-                    pullRequests.Add(info);
-                }
+                AddFromRemotes(parent);
             }
         }
 
@@ -493,6 +494,22 @@ public sealed partial class GitHubIntegration
         _logger.LogDebug(
             "Found {Count} pull requests from {Branch} at {Url}.", pullRequests.Count, branch, _options.ApiUrl);
         return pullRequests;
+
+        // Adds a repository's Pull Requests whose branch is in one of the remotes' repositories. A fork's parent can
+        // also be a remote, so each is added once.
+        void AddFromRemotes(GitHubPullRequestsQuery.Repository repository)
+        {
+            foreach (GitHubPullRequestsQuery.PullRequest? pullRequest in repository.PullRequests?.Nodes ?? [])
+            {
+                if (pullRequest is not null
+                    && remoteUrls.Any(url => GitRemoteUrls.IsSameRepository(url, pullRequest.HeadRepository?.Url))
+                    && ToPullRequest(repository.NameWithOwner, pullRequest) is { } info
+                    && listed.Add(info.Url))
+                {
+                    pullRequests.Add(info);
+                }
+            }
+        }
     }
 
     /// <summary>

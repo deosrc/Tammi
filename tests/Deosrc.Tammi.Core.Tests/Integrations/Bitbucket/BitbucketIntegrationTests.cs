@@ -183,7 +183,8 @@ public class BitbucketIntegrationTests : IDisposable
                 FakeBitbucketApi.Response("statuses-successful.json"))
             .Respond("repositories/acme/api/pullrequests/6/statuses?pagelen=50",
                 FakeBitbucketApi.Response("statuses-failed.json"))
-            .Respond("repositories/acme/api/pullrequests/9/statuses?pagelen=50", """{"values":[]}""");
+            .Respond("repositories/acme/api/pullrequests/9/statuses?pagelen=50", """{"values":[]}""")
+            .Respond("repositories/acme/api", """{"full_name":"acme/api"}""");
 
         IReadOnlyList<PullRequestInfo> pullRequests =
             await bitbucket.GetPullRequestsAsync(AcmeApiRemotes, "api-42-fix-login", CancellationToken);
@@ -222,7 +223,8 @@ public class BitbucketIntegrationTests : IDisposable
         string only = """{"values":[{"id":5,"title":"Fix","state":"MERGED","source":{"repository":{"full_name":"acme/api"}},"links":{"html":{"href":"https://bitbucket.org/acme/api/pull-requests/5"}}}]}""";
         _api.Respond(PullRequestsPath, only)
             .Respond("repositories/acme/api/pullrequests/5/statuses?pagelen=50",
-                FakeBitbucketApi.Response("forbidden.json"), HttpStatusCode.Forbidden);
+                FakeBitbucketApi.Response("forbidden.json"), HttpStatusCode.Forbidden)
+            .Respond("repositories/acme/api", """{"full_name":"acme/api"}""");
 
         PullRequestInfo pullRequest = Assert.Single(
             await bitbucket.GetPullRequestsAsync(AcmeApiRemotes, "api-42-fix-login", CancellationToken));
@@ -264,6 +266,26 @@ public class BitbucketIntegrationTests : IDisposable
             .Respond("repositories/acme/api", """{"full_name":"acme/api"}""");
 
         Assert.Empty(await bitbucket.GetPullRequestsAsync(AcmeApiRemotes, "api-42-fix-login", CancellationToken));
+    }
+
+    [Theory]
+    [InlineData(HttpStatusCode.OK)]
+    [InlineData(HttpStatusCode.Forbidden)]
+    public async Task GetPullRequests_ForAFork_ReadsThoseOnTheParent_IfTheTokenCan(HttpStatusCode parentStatus)
+    {
+        BitbucketIntegration bitbucket = await CreateAuthenticatedAsync();
+        string onParent = """{"values":[{"id":5,"title":"Fix","state":"MERGED","source":{"repository":{"full_name":"mia/api"}},"links":{"html":{"href":"https://bitbucket.org/acme/api/pull-requests/5"}}}]}""";
+        _api.Respond(PullRequestsPath.Replace("acme", "mia"), """{"values":[]}""")
+            .Respond("repositories/mia/api", """{"full_name":"mia/api","parent":{"full_name":"acme/api"}}""")
+            .Respond(PullRequestsPath, onParent, parentStatus)
+            .Respond("repositories/acme/api/pullrequests/5/statuses?pagelen=50", """{"values":[]}""");
+
+        IReadOnlyList<PullRequestInfo> pullRequests = await bitbucket.GetPullRequestsAsync(
+            ["git@bitbucket.org:mia/api.git"], "api-42-fix-login", CancellationToken);
+
+        Assert.Equal(
+            parentStatus == HttpStatusCode.OK ? [("acme/api", 5)] : [],
+            pullRequests.Select(pullRequest => (pullRequest.Repository, pullRequest.Number)));
     }
 
     [Fact]

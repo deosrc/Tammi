@@ -35,7 +35,8 @@ internal static class BitbucketModels
     public sealed record NewSshKey(string Key, string Label);
 
     /// <param name="FullName">The workspace and repository slugs, e.g. <c>acme/api</c>.</param>
-    public sealed record Repository(string? FullName, string? Name, Links? Links);
+    /// <param name="Parent">The repository it was forked from, if it's a fork.</param>
+    public sealed record Repository(string? FullName, string? Name, Links? Links, Repository? Parent = null);
 
     public sealed record Workspace(string? Slug);
 

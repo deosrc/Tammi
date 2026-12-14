@@ -456,9 +456,10 @@ repositories…**, a flow of two steps that reuse the Create Workspace steps for
     gives its repository, title and state. Clicking a badge opens the Pull Request in the browser (not the git graph).
     A repository with no Pull Requests shows no badge.
     - Pull Requests are found from the Local Repository's remotes (fetch and push URLs): each remote on a connected
-      integration's service is a repository they can be on, so a fork's branch finds its Pull Request on the
-      `upstream` it was forked from. Only Pull Requests whose branch is in one of those repositories count, so another
-      fork's branch with the same name doesn't.
+      integration's service is a repository they can be on. When that repository is a fork, the one it was forked from
+      is read too, so a fork's branch finds its Pull Request there without an `upstream` remote (nothing is shown, and
+      no warning, if the token can't read it). Only Pull Requests whose branch is in one of the remotes' repositories
+      count, so another fork's branch with the same name doesn't.
     - They're read when the tab opens, every 2 minutes while it's open, when integrations are added or removed, and on
       Refresh.
       While they're read again, the badges read before stay. When they can't be read, a warning icon says why (e.g. the
