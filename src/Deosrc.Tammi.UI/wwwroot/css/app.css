@@ -472,6 +472,13 @@ fluent-link {
   white-space: nowrap;
 }
 
+.workspace-summary-note {
+  margin-top: var(--space-2);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 .workspace-problem {
   display: flex;
   align-items: center;

@@ -1,13 +1,32 @@
 @* The Workspace View's dashboard: the workspace's tasks and their status, the state of its repositories, its running
    agents and its Pull Requests with their checks and reviews, side by side. It shows what the side panel does, and
-   reuses its cards, so each one is clicked the same way. *@
+   reuses its cards, so each one is clicked the same way. Above them is the workspace's detail note. Editing the notes
+   replaces the dashboard with their editor until they're saved or the edit is cancelled. *@
 @implements IDisposable
 @using Deosrc.Tammi.Core.Agents
 @using Deosrc.Tammi.Core.Integrations
 @inject WorkspaceAgents Agents
+@inject WorkspaceViewState ViewState
 
+@if (ViewState.GetNotesDraft(Workspace.Id) is { } draft)
+{
+    <WorkspaceNotesEditor @key="draft" Workspace="Workspace" Draft="draft" OnClose="StateHasChanged" />
+}
+else
+{
 <div class="dashboard">
-    <h1 class="dashboard-title">@Workspace.Name</h1>
+    <div class="dashboard-header">
+        <h1 class="dashboard-title">@Workspace.Name</h1>
+        <FluentButton IconStart="@(new Icons.Regular.Size16.Edit())" OnClick="() => ViewState.EditNotes(Workspace)">
+            Edit notes
+        </FluentButton>
+    </div>
+    @if (Workspace.DetailNote is { } note)
+    {
+        <section class="dashboard-note" aria-label="Notes">
+            <MarkdownNote Markdown="@note" />
+        </section>
+    }
     <div class="dashboard-grid">
         <section class="dashboard-section" aria-labelledby="dashboard-tasks">
             <h2>
@@ -119,6 +138,7 @@
         </section>
     </div>
 </div>
+}
 
 @code {
     /// <summary>

@@ -6,7 +6,7 @@ import { editorOptions, followTheme, loadMonaco } from '../js/monaco.js';
  * Creates an editor in an element, sized to fill it.
  * @param {HTMLElement} element The element to show the editor in.
  * @param {DotNet.DotNetObject} dotNet The component, which receives OnChange and OnSave.
- * @param {{ value: string, language: string, readOnly: boolean, ariaLabel: string }} options
+ * @param {{ value: string, language: string, readOnly: boolean, wordWrap: boolean, ariaLabel: string }} options
  */
 export async function create(element, dotNet, options) {
   const monaco = await loadMonaco();
@@ -18,6 +18,7 @@ export async function create(element, dotNet, options) {
     readOnly: options.readOnly,
     ariaLabel: options.ariaLabel,
     ...editorOptions,
+    wordWrap: options.wordWrap ? 'on' : 'off',
     renderWhitespace: 'selection',
     tabSize: 4,
     insertSpaces: true,

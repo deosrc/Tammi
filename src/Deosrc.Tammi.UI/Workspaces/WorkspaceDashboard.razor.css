@@ -1,6 +1,22 @@
 /* The Workspace View's dashboard: its sections side by side, as many as fit. */
+.dashboard-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--spacingHorizontalM);
+    margin-bottom: var(--spacingVerticalL);
+}
+
 .dashboard-title {
-    margin: 0 0 var(--spacingVerticalL);
+    min-width: 0;
+    margin: 0;
+}
+
+/* A long note scrolls, so the sections below stay in reach. */
+.dashboard-note {
+    max-height: 40vh;
+    margin-bottom: var(--spacingVerticalL);
+    overflow: auto;
 }
 
 .dashboard-grid {
