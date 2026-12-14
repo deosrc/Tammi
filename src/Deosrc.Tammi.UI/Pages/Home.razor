@@ -182,6 +182,10 @@
                 <div class="workspace-card-body">
                     <div class="workspace-name" title="@workspace.Name">@workspace.Name</div>
                     <div class="workspace-folder" title="@workspace.Folder">@workspace.Folder</div>
+                    @if (workspace.Workspace?.SummaryNote is { } summaryNote)
+                    {
+                        <div class="workspace-summary-note" title="@summaryNote">@summaryNote</div>
+                    }
                     @if (!available)
                     {
                         <div class="workspace-problem warning">

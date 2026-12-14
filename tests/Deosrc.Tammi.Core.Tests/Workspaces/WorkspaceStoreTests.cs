@@ -102,6 +102,90 @@ public sealed class WorkspaceStoreTests : IDisposable
     }
 
     [Fact]
+    public async Task SetNotesAsync_SavesTheNotes()
+    {
+        var workspace = CreateWorkspace("fix-login");
+        await CreateStore().SaveAsync(workspace, Token);
+        var store = CreateStore();
+        var changes = 0;
+        store.Changed += () => changes++;
+
+        var saved = await store.SetNotesAsync(workspace.Id, "Waiting on review", "# Plan\n\n- [ ] Test", Token);
+
+        var loaded = await CreateStore().LoadAsync(workspace.Folder, Token);
+        foreach (var result in new[] { saved, loaded })
+        {
+            Assert.Equal("Waiting on review", result.SummaryNote);
+            Assert.Equal("# Plan\n\n- [ ] Test", result.DetailNote);
+            AssertSameWorkspace(workspace, result);
+        }
+
+        Assert.Equal(1, changes);
+    }
+
+    [Fact]
+    public async Task SetNotesAsync_MakesTheSummaryOneLine_AndKeepsTheDetailsLines()
+    {
+        var workspace = CreateWorkspace("fix-login");
+        await CreateStore().SaveAsync(workspace, Token);
+
+        var saved = await CreateStore().SetNotesAsync(
+            workspace.Id, "  Waiting\r\n\r\n on review  ", "    code\r\nmore\r\n\r\n", Token);
+
+        Assert.Equal("Waiting on review", saved.SummaryNote);
+        Assert.Equal("    code\nmore", saved.DetailNote);
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData("")]
+    [InlineData(" \n ")]
+    public async Task SetNotesAsync_WithBlankNotes_RemovesThem(string? blank)
+    {
+        var workspace = CreateWorkspace("fix-login");
+        await CreateStore().SaveAsync(workspace with { SummaryNote = "Summary", DetailNote = "Detail" }, Token);
+
+        var saved = await CreateStore().SetNotesAsync(workspace.Id, blank, blank, Token);
+
+        Assert.Null(saved.SummaryNote);
+        Assert.Null(saved.DetailNote);
+        var metadata = await File.ReadAllTextAsync(WorkspaceStore.GetMetadataFilePath(workspace.Folder), Token);
+        Assert.DoesNotContain("Note", metadata, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task RenameAsync_KeepsTheNotes()
+    {
+        var workspace = CreateWorkspace("fix-login");
+        await CreateStore().SaveAsync(workspace with { SummaryNote = "Summary", DetailNote = "Detail" }, Token);
+
+        await CreateStore().RenameAsync(workspace.Id, "Renamed", Token);
+
+        var loaded = await CreateStore().LoadAsync(workspace.Folder, Token);
+        Assert.Equal("Summary", loaded.SummaryNote);
+        Assert.Equal("Detail", loaded.DetailNote);
+    }
+
+    [Fact]
+    public async Task SetNotesAsync_UnknownWorkspace_Throws()
+    {
+        await Assert.ThrowsAsync<WorkspaceNotFoundException>(
+            () => CreateStore().SetNotesAsync("missing", "Summary", null, Token));
+    }
+
+    [Fact]
+    public async Task SetNotesAsync_FolderMissing_Throws()
+    {
+        var workspace = CreateWorkspace("fix-login");
+        var store = CreateStore();
+        await store.SaveAsync(workspace, Token);
+        Directory.Delete(workspace.Folder, recursive: true);
+
+        await Assert.ThrowsAsync<WorkspaceNotFoundException>(
+            () => store.SetNotesAsync(workspace.Id, "Summary", null, Token));
+    }
+
+    [Fact]
     public async Task SaveAsync_WritesVersionedMetadataWithoutFolder()
     {
         var workspace = CreateWorkspace("Fix login");

@@ -1,0 +1,83 @@
+@implements IAsyncDisposable
+@using Deosrc.Tammi.Core.Platform
+@inject IJSRuntime JS
+@inject IProcessLauncher ProcessLauncher
+
+@* A note written in markdown. Its links open in the browser: followed in the web view, they'd replace the app. *@
+<div class="markdown-note selectable" @ref="_element">@((MarkupString)_html)</div>
+
+@code {
+    private ElementReference _element;
+    private DotNetObjectReference<MarkdownNote>? _self;
+    private IJSObjectReference? _module;
+    private IJSObjectReference? _links;
+    private string? _markdown;
+    private string _html = "";
+
+    /// <summary>
+    /// The note's markdown.
+    /// </summary>
+    [Parameter, EditorRequired]
+    public string Markdown { get; set; } = "";
+
+    protected override void OnParametersSet()
+    {
+        // The page it's on renders often, e.g. as git status changes, so it's only converted when it changes.
+        if (_markdown != Markdown)
+        {
+            _markdown = Markdown;
+            _html = MarkdownNoteHtml.ToHtml(Markdown);
+        }
+    }
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (!firstRender)
+        {
+            return;
+        }
+
+        try
+        {
+            _self = DotNetObjectReference.Create(this);
+            _module = await JS.InvokeAsync<IJSObjectReference>("import", "./_content/Deosrc.Tammi.UI/Workspaces/MarkdownNote.razor.js");
+            _links = await _module.InvokeAsync<IJSObjectReference>("attach", _element, _self);
+        }
+        catch (JSDisconnectedException)
+        {
+            // The web view has gone.
+        }
+    }
+
+    [JSInvokable]
+    public void OpenLink(string url)
+    {
+        if (MarkdownNoteHtml.IsSafeLink(url))
+        {
+            ProcessLauncher.Open(url);
+        }
+    }
+
+    public async ValueTask DisposeAsync()
+    {
+        try
+        {
+            if (_links is not null)
+            {
+                await _links.InvokeVoidAsync("dispose");
+                await _links.DisposeAsync();
+            }
+
+            if (_module is not null)
+            {
+                await _module.DisposeAsync();
+            }
+        }
+        catch (JSDisconnectedException)
+        {
+            // The web view has gone.
+        }
+
+        _self?.Dispose();
+    }
+}

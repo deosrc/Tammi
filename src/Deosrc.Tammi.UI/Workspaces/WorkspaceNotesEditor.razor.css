@@ -1,0 +1,42 @@
+/* Fills the dashboard's place, the detail note taking the room left. */
+.notes-editor {
+    display: flex;
+    flex-direction: column;
+    gap: var(--spacingVerticalM);
+    height: 100%;
+    min-height: 420px;
+}
+
+.notes-editor-title {
+    margin: 0;
+}
+
+.notes-editor-label {
+    font-weight: var(--fontWeightSemibold);
+}
+
+.notes-editor-label span {
+    margin-left: var(--spacingHorizontalS);
+    color: var(--colorNeutralForeground3);
+    font-size: var(--fontSizeBase200);
+    font-weight: var(--fontWeightRegular);
+}
+
+.notes-editor-detail {
+    display: flex;
+    flex: 1;
+    flex-direction: column;
+    min-height: 0;
+    overflow: hidden;
+    border: 1px solid var(--colorNeutralStroke1);
+    border-radius: var(--borderRadiusMedium);
+}
+
+.notes-editor-detail:focus-within {
+    border-color: var(--colorBrandStroke1);
+}
+
+.notes-editor-actions {
+    display: flex;
+    gap: var(--spacingHorizontalS);
+}

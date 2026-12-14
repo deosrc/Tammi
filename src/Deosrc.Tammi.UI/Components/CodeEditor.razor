@@ -53,6 +53,12 @@
     public bool ReadOnly { get; set; }
 
     /// <summary>
+    /// Whether long lines wrap. It's read when the editor is created.
+    /// </summary>
+    [Parameter]
+    public bool WordWrap { get; set; }
+
+    /// <summary>
     /// The editor's name for assistive technology.
     /// </summary>
     [Parameter]
@@ -75,7 +81,7 @@
                 "create",
                 _element,
                 _self,
-                new { value = Value, language = Language, readOnly = ReadOnly, ariaLabel = AriaLabel ?? "" });
+                new { value = Value, language = Language, readOnly = ReadOnly, wordWrap = WordWrap, ariaLabel = AriaLabel ?? "" });
             if (_disposed)
             {
                 await editor.InvokeVoidAsync("dispose");

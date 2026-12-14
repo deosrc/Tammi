@@ -66,6 +66,24 @@ public interface IWorkspaceStore
     Task<Workspace> RenameAsync(string id, string name, CancellationToken cancellationToken = default);
 
     /// <summary>
+    /// Changes a known workspace's notes: reads its metadata again, and saves it with them. A blank note is removed, and
+    /// the summary is made a single line.
+    /// </summary>
+    /// <returns>The saved workspace.</returns>
+    /// <exception cref="WorkspaceNotFoundException">
+    /// The workspace isn't in the index, or its folder or metadata is missing.
+    /// </exception>
+    /// <exception cref="InvalidWorkspaceMetadataException">
+    /// The metadata can't be read, or the folder now holds a different workspace.
+    /// </exception>
+    /// <exception cref="WorkspaceException">The metadata can't be written.</exception>
+    Task<Workspace> SetNotesAsync(
+        string id,
+        string? summaryNote,
+        string? detailNote,
+        CancellationToken cancellationToken = default);
+
+    /// <summary>
     /// Reads the workspace in a folder and adds it to the index. If the workspace is already known (e.g. its folder was
     /// moved), its entry is pointed at the new folder.
     /// </summary>

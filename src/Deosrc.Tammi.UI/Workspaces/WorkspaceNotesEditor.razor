@@ -1,0 +1,83 @@
+@using Deosrc.Tammi.Core.Workspaces
+@inject IWorkspaceStore WorkspaceStore
+@inject WorkspaceViewState ViewState
+
+@* Edits a workspace's notes, in place of its dashboard. *@
+<form class="notes-editor" @onsubmit="SaveAsync" @onsubmit:preventDefault>
+    <h1 class="notes-editor-title">Notes for @Workspace.Name</h1>
+    <AutofocusTextInput Label="Summary" AutoComplete="off" Width="100%" Immediate="true" Autofocus="true"
+                        Disabled="@_saving" @bind-Value="Draft.Summary"
+                        MessageCondition="FluentFieldCondition.Always" Message="One line, shown on Home." />
+    <div class="notes-editor-label">Details <span>Markdown, shown on this dashboard.</span></div>
+    <div class="notes-editor-detail">
+        <CodeEditor Value="@Draft.Detail" ValueChanged="detail => Draft.Detail = detail" OnSave="SaveAsync"
+                    Language="markdown" WordWrap="true" ReadOnly="@_saving" AriaLabel="Detail note" />
+    </div>
+    @if (_error is not null)
+    {
+        <PanelMessage>@_error</PanelMessage>
+    }
+    <div class="notes-editor-actions">
+        <FluentButton Type="ButtonType.Submit" Appearance="ButtonAppearance.Primary" Disabled="@_saving">
+            @(_saving ? "Saving…" : "Save")
+        </FluentButton>
+        <FluentButton Disabled="@_saving" OnClick="Cancel">Cancel</FluentButton>
+    </div>
+</form>
+
+@code {
+    private bool _saving;
+    private string? _error;
+
+    /// <summary>
+    /// The workspace whose notes are edited.
+    /// </summary>
+    [Parameter, EditorRequired]
+    public Workspace Workspace { get; set; } = null!;
+
+    /// <summary>
+    /// The notes as they're being edited.
+    /// </summary>
+    [Parameter, EditorRequired]
+    public WorkspaceNotesDraft Draft { get; set; } = null!;
+
+    /// <summary>
+    /// Called when the notes are no longer being edited: they were saved, or the changes dropped.
+    /// </summary>
+    [Parameter]
+    public EventCallback OnClose { get; set; }
+
+    private async Task SaveAsync()
+    {
+        if (_saving)
+        {
+            return;
+        }
+
+        _saving = true;
+        _error = null;
+        try
+        {
+            await WorkspaceStore.SetNotesAsync(Workspace.Id, Draft.Summary, Draft.Detail);
+        }
+        catch (WorkspaceException ex)
+        {
+            _error = $"Couldn't save the notes. {ex.Message}";
+            return;
+        }
+        finally
+        {
+            _saving = false;
+        }
+
+        await CloseAsync();
+    }
+
+    private Task Cancel() => CloseAsync();
+
+    private Task CloseAsync()
+    {
+        ViewState.EndNotesEdit(Workspace.Id);
+        return OnClose.InvokeAsync();
+    }
+}

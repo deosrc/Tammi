@@ -45,6 +45,21 @@ public sealed class WorkspaceEditorTests : IDisposable
     }
 
     [Fact]
+    public async Task Edit_KeepsNotes()
+    {
+        var workspace = await CreateAsync();
+        await _store.SetNotesAsync(workspace.Id, "Summary", "Detail", Token);
+
+        var result = await _editor.EditAsync(
+            workspace.Id,
+            new WorkspaceEditRequest { Tasks = [new TaskReference("jira", "ABC-2")] },
+            cancellationToken: Token);
+
+        Assert.Equal("Summary", result.Workspace.SummaryNote);
+        Assert.Equal("Detail", result.Workspace.DetailNote);
+    }
+
+    [Fact]
     public async Task Edit_AddsRepository_CreatesWorktreeOnTheWorkspaceBranch()
     {
         string api = await CloneAsync("api");
