@@ -130,6 +130,51 @@ public sealed class GitHubPullRequestTests : IDisposable
                 .Select(variables => ((string)variables["owner"]!, (string)variables["name"]!)));
     }
 
+    [Fact]
+    public async Task GetPullRequestsAsync_ForAForkWithoutAnUpstreamRemote_FindsItsBranchOnTheParent()
+    {
+        GitHubIntegration github = await CreateAuthenticatedAsync();
+        _api.Respond(GraphQlPath, ForkResponse("me/api", "acme/api",
+            PullRequest(7, "OPEN", head: "https://github.com/me/api"),
+            PullRequest(8, "OPEN", head: "https://github.com/acme/api")));
+
+        PullRequestInfo pullRequest = Assert.Single(await github.GetPullRequestsAsync(
+            ["git@github.com:me/api.git"], Branch, CancellationToken));
+
+        Assert.Equal(("acme/api", 7), (pullRequest.Repository, pullRequest.Number));
+        Assert.Single(_api.Requests);
+    }
+
+    [Fact]
+    public async Task GetPullRequestsAsync_ForAForkWithAnUpstreamRemote_ListsEachPullRequestOnce()
+    {
+        GitHubIntegration github = await CreateAuthenticatedAsync();
+        _api.Respond(GraphQlPath, ForkResponse("me/api", "acme/api",
+                PullRequest(7, "OPEN", head: "https://github.com/me/api")))
+            .Respond(GraphQlPath, Response("acme/api", PullRequest(7, "OPEN", head: "https://github.com/me/api")));
+
+        IReadOnlyList<PullRequestInfo> pullRequests = await github.GetPullRequestsAsync(
+            ["https://github.com/me/api", "https://github.com/acme/api"], Branch, CancellationToken);
+
+        Assert.Equal([7], pullRequests.Select(pullRequest => pullRequest.Number));
+    }
+
+    [Fact]
+    public async Task GetPullRequestsAsync_TokenCantReadTheParentsPullRequests_LeavesThemOut()
+    {
+        GitHubIntegration github = await CreateAuthenticatedAsync();
+        _api.Respond(GraphQlPath, """
+            {
+              "data": {"repository": {"nameWithOwner": "me/api", "pullRequests": {"nodes": []},
+                                      "parent": {"nameWithOwner": "acme/api", "pullRequests": null}}},
+              "errors": [{"type": "FORBIDDEN", "path": ["repository", "parent", "pullRequests"],
+                          "message": "Resource not accessible by personal access token"}]
+            }
+            """);
+
+        Assert.Empty(await github.GetPullRequestsAsync(["https://github.com/me/api"], Branch, CancellationToken));
+    }
+
     [Theory]
     [InlineData("https://gitlab.com/acme/api.git")]
     [InlineData("/srv/git/acme/api.git")]
@@ -278,15 +323,24 @@ public sealed class GitHubPullRequestTests : IDisposable
 
     private static string Response(string repository, params JsonObject[] pullRequests) => new JsonObject
     {
-        ["data"] = new JsonObject
-        {
-            ["repository"] = new JsonObject
-            {
-                ["nameWithOwner"] = repository,
-                ["pullRequests"] = new JsonObject { ["nodes"] = new JsonArray([.. pullRequests]) },
-            },
-        },
+        ["data"] = new JsonObject { ["repository"] = Repository(repository, pullRequests) },
     }.ToJsonString();
+
+    /// <summary>
+    /// A fork with no Pull Requests of its own, and those on its parent.
+    /// </summary>
+    private static string ForkResponse(string fork, string parent, params JsonObject[] parentPullRequests)
+    {
+        JsonObject repository = Repository(fork);
+        repository["parent"] = Repository(parent, parentPullRequests);
+        return new JsonObject { ["data"] = new JsonObject { ["repository"] = repository } }.ToJsonString();
+    }
+
+    private static JsonObject Repository(string name, params JsonObject[] pullRequests) => new()
+    {
+        ["nameWithOwner"] = name,
+        ["pullRequests"] = new JsonObject { ["nodes"] = new JsonArray([.. pullRequests]) },
+    };
 
     private static JsonObject PullRequest(
         int number,

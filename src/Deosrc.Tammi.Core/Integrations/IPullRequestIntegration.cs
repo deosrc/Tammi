@@ -13,7 +13,8 @@ public interface IPullRequestIntegration : IIntegration
     /// Each remote URL on this integration's service is a repository the Pull Requests can be on (e.g. a fork's
     /// <c>origin</c> and the <c>upstream</c> it was forked from) and a repository the branch can be pushed to. Only
     /// Pull Requests whose branch is in one of those repositories are listed, so another fork's branch with the same
-    /// name isn't. Remote URLs on other services are ignored.
+    /// name isn't. Remote URLs on other services are ignored. A remote that's a fork also has the Pull Requests on the
+    /// repository it was forked from read, so that needs no remote of its own.
     /// </remarks>
     /// <param name="remoteUrls">The URLs of the repository's git remotes, fetch and push.</param>
     /// <param name="branch">The branch's name, e.g. <c>api-42-fix-login</c>.</param>

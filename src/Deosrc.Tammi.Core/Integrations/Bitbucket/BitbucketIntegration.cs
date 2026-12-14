@@ -232,49 +232,56 @@ public sealed class BitbucketIntegration : IRepositoryIntegration, IPullRequestI
 
         var pullRequests = new List<PullRequestInfo>();
         List<(string Workspace, string Repository)> repositories = RepositoriesOnBitbucket(remoteUrls);
+        var listed = new HashSet<(string Repository, int Number)>();
         int found = 0;
         string states = string.Join('&', PullRequestStates.Select(state => $"state={state}"));
         string query = Uri.EscapeDataString($"source.branch.name = {Quote(branch)}");
         string perPage = Math.Min(_options.PageSize, MaxPullRequestPageSize).ToString(CultureInfo.InvariantCulture);
         foreach ((string workspace, string slug) in repositories)
         {
-            string repositoryPath = $"repositories/{Uri.EscapeDataString(workspace)}/{Uri.EscapeDataString(slug)}";
-            string path = $"{repositoryPath}/pullrequests?q={query}&{states}&sort=created_on&pagelen={perPage}"
-                + ParticipantsField;
-            var list = new List<BitbucketModels.PullRequest>();
-            bool exists = false;
+            string repositoryPath = RepositoryPath(workspace, slug);
+            List<BitbucketModels.PullRequest> list;
             try
             {
-                await foreach (BitbucketModels.PullRequest pullRequest in _api
-                    .GetPagesAsync<BitbucketModels.PullRequest>(path, allowNotFound: true, cancellationToken)
-                    .ConfigureAwait(false))
-                {
-                    exists = true;
-                    list.Add(pullRequest);
-                }
+                list = await ListAsync(repositoryPath).ConfigureAwait(false);
             }
             catch (IntegrationPermissionException)
             {
                 throw new IntegrationPermissionException(Id, PullRequestPermissionMessage);
             }
 
-            // An empty list can't tell whether the repository exists, so check it when there's nothing to show.
-            if (!exists && await _api.GetAsync<BitbucketModels.Repository>(
-                repositoryPath, allowNotFound: true, cancellationToken).ConfigureAwait(false) is null)
+            // The repository says whether it's a fork. It also tells whether it exists, which an empty list can't.
+            BitbucketModels.Repository? details = null;
+            try
+            {
+                details = await _api.GetAsync<BitbucketModels.Repository>(
+                    repositoryPath, allowNotFound: true, cancellationToken).ConfigureAwait(false);
+            }
+            catch (IntegrationPermissionException) when (list.Count > 0)
+            {
+                // Its Pull Requests can still be shown.
+            }
+
+            if (list.Count == 0 && details is null)
             {
                 continue;
             }
 
             found++;
-            foreach (BitbucketModels.PullRequest pullRequest in list)
+            await AddFromRemotesAsync($"{workspace}/{slug}", repositoryPath, list).ConfigureAwait(false);
+
+            if (details?.Parent?.FullName is { } parentName
+                && parentName.Split('/') is [var parentWorkspace, var parentSlug])
             {
-                if (pullRequest.Source?.Repository?.FullName is { } sourceName
-                    && remoteUrls.Any(url => GitRemoteUrls.IsSameRepository(
-                        url, $"https://{BitbucketIntegrationOptions.WebHost}/{sourceName}"))
-                    && await ToPullRequestAsync($"{workspace}/{slug}", repositoryPath, pullRequest, cancellationToken)
-                        .ConfigureAwait(false) is { } info)
+                string parentPath = RepositoryPath(parentWorkspace, parentSlug);
+                try
                 {
-                    pullRequests.Add(info);
+                    List<BitbucketModels.PullRequest> parentList = await ListAsync(parentPath).ConfigureAwait(false);
+                    await AddFromRemotesAsync(parentName, parentPath, parentList).ConfigureAwait(false);
+                }
+                catch (IntegrationPermissionException)
+                {
+                    // The token doesn't reach the repository it was forked from.
                 }
             }
         }
@@ -290,6 +297,45 @@ public sealed class BitbucketIntegration : IRepositoryIntegration, IPullRequestI
         _logger.LogDebug("Found {Count} pull requests from {Branch} at {Url}.", pullRequests.Count, branch,
             _options.ApiUrl);
         return pullRequests;
+
+        static string RepositoryPath(string workspace, string slug) =>
+            $"repositories/{Uri.EscapeDataString(workspace)}/{Uri.EscapeDataString(slug)}";
+
+        async Task<List<BitbucketModels.PullRequest>> ListAsync(string repositoryPath)
+        {
+            string path = $"{repositoryPath}/pullrequests?q={query}&{states}&sort=created_on&pagelen={perPage}"
+                + ParticipantsField;
+            var list = new List<BitbucketModels.PullRequest>();
+            await foreach (BitbucketModels.PullRequest pullRequest in _api
+                .GetPagesAsync<BitbucketModels.PullRequest>(path, allowNotFound: true, cancellationToken)
+                .ConfigureAwait(false))
+            {
+                list.Add(pullRequest);
+            }
+
+            return list;
+        }
+
+        // Adds a repository's Pull Requests whose branch is in one of the remotes' repositories. A fork's parent can
+        // also be a remote, so each is added once.
+        async Task AddFromRemotesAsync(
+            string repository,
+            string repositoryPath,
+            List<BitbucketModels.PullRequest> list)
+        {
+            foreach (BitbucketModels.PullRequest pullRequest in list)
+            {
+                if (pullRequest.Source?.Repository?.FullName is { } sourceName
+                    && remoteUrls.Any(url => GitRemoteUrls.IsSameRepository(
+                        url, $"https://{BitbucketIntegrationOptions.WebHost}/{sourceName}"))
+                    && await ToPullRequestAsync(repository, repositoryPath, pullRequest, cancellationToken)
+                        .ConfigureAwait(false) is { } info
+                    && listed.Add((info.Repository.ToUpperInvariant(), info.Number)))
+                {
+                    pullRequests.Add(info);
+                }
+            }
+        }
     }
 
     /// <summary>
