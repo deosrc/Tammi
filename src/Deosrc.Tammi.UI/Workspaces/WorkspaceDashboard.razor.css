@@ -7,9 +7,15 @@
     margin-bottom: var(--spacingVerticalL);
 }
 
+/* A long name wraps, even without spaces, rather than squashing the button beside it. */
 .dashboard-title {
     min-width: 0;
     margin: 0;
+    overflow-wrap: anywhere;
+}
+
+.dashboard-header ::deep fluent-button {
+    flex: none;
 }
 
 /* A long note scrolls, so the sections below stay in reach. */
