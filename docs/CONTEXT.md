@@ -28,6 +28,8 @@ with a view of their git state, AI agents working on the tasks, and shortcuts in
 | **Task Source** | The integration a task comes from. |
 | **Task Status** | A task's status as its source names it (e.g. `Open` or `In Review`), with a **status category**: to do, in progress or done. JIRA puts every status, including a site's own, in a category; sources with fixed statuses map theirs to the nearest one. |
 | **Workspace** | A named collection of tasks and repositories in a folder on disk. It is the main unit of work in Tammi. Its name is free text, separate from its folder's name, and can be changed after it's created. |
+| **Summary Note** | A note of one line about a workspace, shown on its card on Home (see [Workspace notes](#workspace-view-tab)). |
+| **Detail Note** | A longer note about a workspace, in markdown, shown on its dashboard. |
 | **Workspace Folder** | The workspace's location on disk: `<parent folder>/<folder name>`. |
 | **Repository** | A git repository that can be added to a workspace. |
 | **Repository Catalogue** | The app-level list of known repositories, collected from all repository sources. |
@@ -246,7 +248,8 @@ same way, and is repaired the same way.
 **Metadata.** Each workspace describes itself in `.tammi/workspace.json`: an ID that never changes, its name, its
 tasks (source and key) and, for each repository, the worktree's folder name, the Local Repository's path, the branch
 and the base it was created from. A clone in the workspace has the URL it was cloned from instead of a Local
-Repository's path: its path is its folder in the Workspace Folder. The file doesn't hold the Workspace Folder's own path, so a moved workspace still
+Repository's path: its path is its folder in the Workspace Folder. It also has the Summary Note and Detail Note, when
+there are any. The file doesn't hold the Workspace Folder's own path, so a moved workspace still
 reads correctly. The app's data folder keeps only an index of known workspaces (`workspaces.json`: each one's ID,
 name and folder), which Home uses to list workspaces.
 - Both files are versioned and migrated like `settings.json`.
@@ -391,7 +394,8 @@ repositories…**, a flow of two steps that reuse the Create Workspace steps for
   - A workspace's card shows its open agents below the git badges, after a divider: an indicator for each, in the order
     they started (a spinner while Working, a bell icon when it Needs input, otherwise a dot coloured by its state),
     with the agent's name and state as its tooltip. Workspaces without open agents show nothing.
-- Workspaces are listed in the order they were first saved or added, each with its name and Workspace Folder.
+- Workspaces are listed in the order they were first saved or added, each with its name and Workspace Folder, and its
+  Summary Note below them on one line, cut short when it doesn't fit (the whole note is its tooltip).
   A workspace whose folder or metadata is missing, or whose metadata can't be read, can't be opened. Its card says
   why in a few words ("Workspace folder missing" or "Corrupt"), and its Details button opens a tab with the full
   reason and the option to delete the workspace.
@@ -607,6 +611,16 @@ repositories…**, a flow of two steps that reuse the Create Workspace steps for
     changing, e.g. animated while the agent works, isn't written each time) and as soon as the agent ends. Clearing
     the title keeps the last one. A resumed session keeps its title until the agent sets another, and a new session
     (e.g. after Claude Code's `/clear`) starts with the terminal's current title.
+- **Workspace notes:** the dashboard shows the Detail Note between the workspace's name and its sections, scrolling
+  when it's long. The **Edit notes** button beside the name replaces the dashboard with an editor for both notes, with
+  the Detail Note in the Monaco Editor, until **Save** or **Cancel** (Ctrl+S in the Monaco Editor saves too). Saving a
+  blank note removes it. Unsaved text is kept while the workspace's tab is open, so leaving the dashboard doesn't lose
+  it, but it isn't kept when Tammi closes.
+  - The Detail Note is shown as markdown, with tables, task lists, strikethrough and bare web addresses as links. It
+    may hold text pasted from anywhere, so it can't put markup or script in the app: raw HTML is shown as text, only
+    web and mail links are links, and they open in the browser. Images are shown as links, so showing a note loads
+    nothing from the network.
+  - Agents aren't given the notes: they aren't in the workspace context file.
 - **Main area tabs:** the main area has its own row of tabs, below a small divider. The first is always the
   **dashboard** (an icon, no name), which the view shows until the user opens something else. The dashboard shows, in this order,
   the workspace's tasks, its repositories' git status, its agents with their states, and its Pull Requests (open ones
@@ -1362,7 +1376,7 @@ are left to other tools for now.
     stay with Tammi either way.
   - xterm.js is vendored in the UI library (`wwwroot/lib/xterm`), so the app needs no network access or npm build.
     It's a 6.1 beta, as the keyboard protocols aren't in a stable release yet.
-- The code editor (for git hooks) and the diff editor (for file diffs) are the Monaco Editor, vendored the same way
+- The code editor (for git hooks and Detail Notes) and the diff editor (for file diffs) are the Monaco Editor, vendored the same way
   (`wwwroot/lib/monaco`). It's Monaco's AMD build, which needs no bundler, with every language's highlighting and
   without the web workers of its language services.
 
