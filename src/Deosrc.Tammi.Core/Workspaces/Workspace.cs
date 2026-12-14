@@ -43,6 +43,16 @@ public sealed record Workspace
     public IReadOnlyList<WorkspaceRepository> Repositories { get; init; } = [];
 
     /// <summary>
+    /// A note of one line, shown on the workspace's card on Home, or <see langword="null"/> if there isn't one.
+    /// </summary>
+    public string? SummaryNote { get; init; }
+
+    /// <summary>
+    /// A longer note in markdown, shown on the workspace's dashboard, or <see langword="null"/> if there isn't one.
+    /// </summary>
+    public string? DetailNote { get; init; }
+
+    /// <summary>
     /// The full path of the workspace's <c>.tammi/</c> folder.
     /// </summary>
     public string MetadataFolder => Path.Combine(Folder, MetadataFolderName);

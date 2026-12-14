@@ -199,19 +199,22 @@ public sealed class WorkspaceStore : IWorkspaceStore
             throw new ArgumentException(problem, nameof(name));
         }
 
-        if (Index.FirstOrDefault(entry => entry.Id == id) is not { } entry)
-        {
-            throw new WorkspaceNotFoundException($"The workspace '{id}' isn't in the list of workspaces.", string.Empty);
-        }
-
-        var workspace = await ReadAsync(entry.Folder, cancellationToken).ConfigureAwait(false);
-        if (workspace.Id != id)
-        {
-            throw new InvalidWorkspaceMetadataException(
-                $"The folder '{entry.Folder}' now holds a different workspace, '{workspace.Name}'.", entry.Folder);
-        }
-
+        var workspace = await ReadKnownAsync(id, cancellationToken).ConfigureAwait(false);
         return await SaveAsync(workspace with { Name = name.Trim() }, cancellationToken).ConfigureAwait(false);
+    }
+
+    /// <inheritdoc />
+    public async Task<Workspace> SetNotesAsync(
+        string id,
+        string? summaryNote,
+        string? detailNote,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(id);
+        var workspace = await ReadKnownAsync(id, cancellationToken).ConfigureAwait(false);
+        return await SaveAsync(
+            workspace with { SummaryNote = summaryNote, DetailNote = detailNote },
+            cancellationToken).ConfigureAwait(false);
     }
 
     /// <inheritdoc />
@@ -294,6 +297,26 @@ public sealed class WorkspaceStore : IWorkspaceStore
                 Problem = ex.Message,
             };
         }
+    }
+
+    /// <summary>
+    /// Reads a workspace in the index from its folder.
+    /// </summary>
+    private async Task<Workspace> ReadKnownAsync(string id, CancellationToken cancellationToken)
+    {
+        if (Index.FirstOrDefault(entry => entry.Id == id) is not { } entry)
+        {
+            throw new WorkspaceNotFoundException($"The workspace '{id}' isn't in the list of workspaces.", string.Empty);
+        }
+
+        var workspace = await ReadAsync(entry.Folder, cancellationToken).ConfigureAwait(false);
+        if (workspace.Id != id)
+        {
+            throw new InvalidWorkspaceMetadataException(
+                $"The folder '{entry.Folder}' now holds a different workspace, '{workspace.Name}'.", entry.Folder);
+        }
+
+        return workspace;
     }
 
     /// <summary>
@@ -512,11 +535,25 @@ public sealed class WorkspaceStore : IWorkspaceStore
     private static Workspace Normalize(Workspace workspace) => workspace with
     {
         Name = workspace.Name?.Trim()!,
+        SummaryNote = TidySummaryNote(workspace.SummaryNote),
+        DetailNote = TidyDetailNote(workspace.DetailNote),
         // A relative folder is left for Validate to report, rather than taken relative to the current folder.
         Folder = Path.IsPathFullyQualified(workspace.Folder ?? string.Empty)
             ? NormalizeFolder(workspace.Folder!)
             : workspace.Folder!,
     };
+
+    // The summary is a single line.
+    private static string? TidySummaryNote(string? note)
+    {
+        var lines = (note ?? string.Empty).ReplaceLineEndings("\n")
+            .Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+        return lines.Length == 0 ? null : string.Join(' ', lines);
+    }
+
+    // Leading space is kept, as it means something in markdown.
+    private static string? TidyDetailNote(string? note) =>
+        string.IsNullOrWhiteSpace(note) ? null : note.ReplaceLineEndings("\n").TrimEnd();
 
     /// <summary>
     /// Returns why a workspace isn't valid, or <see langword="null"/> if it is.
@@ -619,7 +656,11 @@ public sealed class WorkspaceStore : IWorkspaceStore
             repository.MergeTarget)
         {
             CloneUrl = repository.CloneUrl,
-        })]);
+        })])
+    {
+        SummaryNote = workspace.SummaryNote,
+        DetailNote = workspace.DetailNote,
+    };
 
     /// <summary>
     /// Builds a workspace from its metadata. Missing values are left empty or <see langword="null"/>, for
@@ -630,6 +671,8 @@ public sealed class WorkspaceStore : IWorkspaceStore
         Id = file.Id ?? string.Empty,
         Name = file.Name ?? string.Empty,
         Folder = folder,
+        SummaryNote = TidySummaryNote(file.SummaryNote),
+        DetailNote = TidyDetailNote(file.DetailNote),
         Tasks = [.. (file.Tasks ?? []).Select(task => task is null ? null! : new TaskReference(task.Source!, task.Key!))],
         Repositories =
         [
@@ -658,7 +701,14 @@ public sealed class WorkspaceStore : IWorkspaceStore
         string? Id,
         string? Name,
         List<MetadataTask?>? Tasks,
-        List<MetadataRepository?>? Repositories);
+        List<MetadataRepository?>? Repositories)
+    {
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public string? SummaryNote { get; init; }
+
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public string? DetailNote { get; init; }
+    }
 
     private sealed record MetadataTask(string? Source, string? Key);
 

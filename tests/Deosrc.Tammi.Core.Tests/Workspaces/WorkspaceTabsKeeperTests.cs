@@ -257,6 +257,13 @@ public sealed class WorkspaceTabsKeeperTests : IDisposable
         public Task<Workspace> SaveAsync(Workspace workspace, CancellationToken cancellationToken = default) =>
             throw new NotSupportedException();
 
+        public Task<Workspace> SetNotesAsync(
+            string id,
+            string? summaryNote,
+            string? detailNote,
+            CancellationToken cancellationToken = default) =>
+            throw new NotSupportedException();
+
         public Task<Workspace> RenameAsync(string id, string name, CancellationToken cancellationToken = default) =>
             throw new NotSupportedException();
 
