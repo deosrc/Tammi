@@ -83,6 +83,33 @@ public sealed class RepositoryClonerTests : IDisposable
         Assert.Empty(_catalogue.Current.RemoteOnlyRepositories);
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task CloneAsync_Sha256Repository_KeepsTheCloneAndSaysItCantBeUsed(bool monitored)
+    {
+        string source = await _repos.CreateSha256RepositoryAsync("source");
+        await SetMonitoredFoldersAsync([Monitored]);
+        await _catalogue.GetAsync(CancellationToken);
+        string parent = monitored ? Monitored : _repos.PathTo("elsewhere");
+
+        var ex = await Assert.ThrowsAsync<RepositoryCloneException>(() => _cloner.CloneAsync(
+            new RepositoryCloneRequest(source, parent, "api"),
+            cancellationToken: CancellationToken));
+
+        string path = Path.Combine(parent, "api");
+        Assert.Contains("SHA-256", ex.Message, StringComparison.Ordinal);
+        Assert.Contains(path, ex.Message, StringComparison.Ordinal);
+        Assert.True(File.Exists(Path.Combine(path, "README.md")));
+        Assert.Empty(_settings.Current.Git.LocalRepositories);
+        Assert.Empty(_catalogue.Current.Repositories);
+        // A Monitored Folder's scan finds it anyway, and says why it isn't listed.
+        if (monitored)
+        {
+            Assert.Contains("SHA-256", Assert.Single(_catalogue.Current.Problems).Message, StringComparison.Ordinal);
+        }
+    }
+
     [Fact]
     public async Task CloneAsync_WhenTheFolderExists_ThrowsAndChangesNothing()
     {

@@ -401,6 +401,14 @@ public sealed class RepositoryCatalogueTests : IDisposable
     }
 
     [Fact]
+    public async Task CheckLocalRepository_RejectsSha256Repositories()
+    {
+        string repository = await _repos.CreateSha256RepositoryAsync("sha256");
+
+        Assert.Contains("SHA-256", RepositoryCatalogue.CheckLocalRepository(repository), StringComparison.Ordinal);
+    }
+
+    [Fact]
     public async Task CheckNewLocalRepository_RejectsRepositoriesInMonitoredFolders()
     {
         string inside = await InitAsync(Path.Combine("monitored", "deep", "api"));

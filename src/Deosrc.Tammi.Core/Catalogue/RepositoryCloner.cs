@@ -218,6 +218,13 @@ public sealed class RepositoryCloner(
         }
 
         // The repository is cloned: from here on it's kept, so nothing is cancelled.
+        if (GitRepositoryReader.CheckFormat(path) is { } unsupported)
+        {
+            // It isn't added to the local repositories, but a Monitored Folder's scan still finds and reports it.
+            await catalogue.RescanAsync(CancellationToken.None).ConfigureAwait(false);
+            throw new RepositoryCloneException($"The repository was cloned to '{path}', but Tammi can't use it. {unsupported}");
+        }
+
         if (MonitoredFolderOf(path, settingsStore.Current.Git) is null)
         {
             await settingsStore.UpdateAsync(settings => settings.Git.LocalRepositories.Contains(path, FileSystemPaths.Comparer)

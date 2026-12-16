@@ -236,6 +236,32 @@ public sealed class GitRepositoryReader : IGitRepositoryReader
             .ToArray();
     }
 
+    /// <summary>
+    /// Says why Tammi can't read the repository at <paramref name="path"/>, when it's in a format libgit2 doesn't
+    /// support.
+    /// </summary>
+    /// <returns>
+    /// What's wrong with it, or <see langword="null"/> if its format is supported. Other problems with opening it
+    /// aren't looked for.
+    /// </returns>
+    public static string? CheckFormat(string path)
+    {
+        try
+        {
+            using Repository repository = Open(path);
+        }
+        catch (GitSha256NotSupportedException ex)
+        {
+            return ex.Message;
+        }
+        catch (Exception ex) when (ex is GitException or LibGit2SharpException)
+        {
+            // Not a matter of its format, so it's left to whatever reads the repository to report.
+        }
+
+        return null;
+    }
+
     private static Repository Open(string path)
     {
         try
@@ -245,6 +271,11 @@ public sealed class GitRepositoryReader : IGitRepositoryReader
         catch (RepositoryNotFoundException ex)
         {
             throw new GitRepositoryNotFoundException(path, ex);
+        }
+        catch (LibGit2SharpException ex) when (ex.Message.Contains("unknown object format 'sha256'", StringComparison.Ordinal))
+        {
+            // libgit2 gives this no error code of its own, so it's known by its message.
+            throw new GitSha256NotSupportedException(path, ex);
         }
     }
 
