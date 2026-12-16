@@ -366,7 +366,7 @@ public sealed class RepositoryCatalogue : IRepositoryCatalogue, IDisposable
 
         return RepositoryScanner.Inspect(path) switch
         {
-            RepositoryFolderKind.Repository => null,
+            RepositoryFolderKind.Repository => GitRepositoryReader.CheckFormat(path),
             RepositoryFolderKind.LinkedWorktree =>
                 "This folder is a git worktree. Add the repository it was created from instead.",
             _ => "This folder isn't the top folder of a git repository.",

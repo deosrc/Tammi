@@ -10,6 +10,26 @@ public sealed class GitRepositoryReaderRemotesTests : IDisposable
     public void Dispose() => _repos.Dispose();
 
     [Fact]
+    public async Task Sha256Repository_IsRecognisedAsUnsupported()
+    {
+        string repository = await _repos.CreateSha256RepositoryAsync("sha256");
+
+        var ex = Assert.Throws<GitSha256NotSupportedException>(() => _reader.ReadRemotes(repository));
+
+        Assert.Equal(repository, ex.Path);
+        Assert.Throws<GitSha256NotSupportedException>(() => _reader.ReadStatus(repository));
+        Assert.Equal(ex.Message, GitRepositoryReader.CheckFormat(repository));
+    }
+
+    [Fact]
+    public async Task CheckFormat_Sha1Repository_ReturnsNull()
+    {
+        string clone = await _repos.CloneAsync(await _repos.CreateRemoteAsync("api"), "clone");
+
+        Assert.Null(GitRepositoryReader.CheckFormat(clone));
+    }
+
+    [Fact]
     public async Task Clone_HasOrigin()
     {
         string remote = await _repos.CreateRemoteAsync("api");

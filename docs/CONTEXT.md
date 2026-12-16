@@ -196,6 +196,8 @@ listed once.
   Folder, because the scan already finds it.
 - Adding a Monitored Folder that holds manually added repositories asks the user to confirm, then removes those
   repositories from the manually added ones.
+- SHA-256 repositories aren't supported (see [Git](#git)). A scan leaves them out as repositories that can't be read,
+  and they can't be added manually.
 - Missing folders and repositories that can't be read are left out of the catalogue and shown on the Settings screen.
 - The catalogue is scanned when it's first needed, when the user asks (Refresh on the Repositories Tab), when the
   Monitored Folders or manually added repositories change, when folders appear in or disappear from a Monitored
@@ -839,6 +841,10 @@ Operations available in the Workspace View:
 - Stage, unstage and commit
 - Discard and reset
 - View diffs
+
+**SHA-256 repositories** (`git init --object-format=sha256`) aren't supported yet: libgit2 can't read them, though the
+git CLI can. Tammi recognises them and says so instead. A repository cloned outside a workspace is kept on disk but not
+added to the Repository Catalogue. A clone into a workspace fails, and is removed like any failed step.
 
 **Discard and reset** both lose work, so they ask for confirmation first.
 - **Discard** is in the right-click menu of the working changes' unstaged files (for the selected files, or the file

@@ -65,6 +65,17 @@ internal sealed class TempRepositories : IDisposable
     }
 
     /// <summary>
+    /// Creates a repository using SHA-256 object IDs, with an initial commit on <c>main</c>.
+    /// </summary>
+    public async Task<string> CreateSha256RepositoryAsync(string name)
+    {
+        string path = PathTo(name);
+        await RunAsync(Root, "init", "--object-format=sha256", path);
+        await CommitFileAsync(path, "README.md", $"# {name}\n", "Initial commit");
+        return path;
+    }
+
+    /// <summary>
     /// Creates a bare repository <c>app</c> whose <c>main</c> has the remote <c>lib</c> as a submodule at <c>lib</c>.
     /// With <paramref name="nested"/>, <c>lib</c> has the remote <c>core</c> as a submodule at <c>core</c>.
     /// </summary>

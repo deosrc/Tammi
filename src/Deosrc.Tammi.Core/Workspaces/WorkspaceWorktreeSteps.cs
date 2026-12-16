@@ -280,6 +280,10 @@ internal sealed class WorkspaceWorktreeSteps(IGitWorktreeService worktrees, ILog
         await worktrees.CloneAsync(url, clonePath, new LineProgress(line => report($"{cloning} {line}")), cancellationToken)
             .ConfigureAwait(false);
         cloned();
+        if (GitRepositoryReader.CheckFormat(clonePath) is not null)
+        {
+            throw new GitSha256NotSupportedException(clonePath);
+        }
 
         report($"Checking out {branchName} in {repository.FolderName}…");
         // A branch the clone has (the default branch) is checked out as it is. One that's only on the remote gets a

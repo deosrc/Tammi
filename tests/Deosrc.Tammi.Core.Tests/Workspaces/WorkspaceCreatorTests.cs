@@ -257,6 +257,21 @@ public sealed class WorkspaceCreatorTests : IDisposable
     }
 
     [Fact]
+    public async Task Create_CloningASha256Repository_FailsAndRemovesEverythingCreated()
+    {
+        string source = await _repos.CreateSha256RepositoryAsync("source");
+
+        var ex = await Assert.ThrowsAsync<WorkspaceCreationException>(() => _creator.CreateAsync(
+            Request(new WorkspaceCreationRepository("api", string.Empty, "origin/main", "origin") { CloneUrl = source }),
+            cancellationToken: Token));
+
+        Assert.IsType<GitSha256NotSupportedException>(ex.InnerException);
+        Assert.Contains("SHA-256", ex.Message, StringComparison.Ordinal);
+        Assert.Empty(ex.CleanupProblems);
+        await AssertNothingLeftAsync();
+    }
+
+    [Fact]
     public async Task Create_Cancelled_RemovesEverythingCreated()
     {
         string api = await _repos.CloneAsync(await _repos.CreateRemoteAsync("api"), "clones/api");
