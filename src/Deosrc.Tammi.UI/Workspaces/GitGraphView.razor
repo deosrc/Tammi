@@ -209,8 +209,8 @@
                     var mergeable = commitMenu.Branches.Where(b => b != Graph.Refs.HeadBranch).Concat(commitMenu.RemoteBranches).ToList();
                     @foreach (var branch in mergeable)
                     {
-                        <FluentMenuItem @key="@($"merge:{branch}")" OnClick="() => RunBranchAsync(() => Graph.MergeBranchAsync(branch))">Merge @branch</FluentMenuItem>
-                        <FluentMenuItem @key="@($"rebase:{branch}")" OnClick="() => RunBranchAsync(() => Graph.RebaseBranchAsync(branch))">Rebase onto @branch</FluentMenuItem>
+                        <FluentMenuItem @key="@($"merge:{branch}")" OnClick="() => RunBranchAsync(() => Graph.MergeBranchAsync(branch))">Merge @branch into @Graph.Refs.HeadBranch</FluentMenuItem>
+                        <FluentMenuItem @key="@($"rebase:{branch}")" OnClick="() => RunBranchAsync(() => Graph.RebaseBranchAsync(branch))">Rebase @Graph.Refs.HeadBranch onto @branch</FluentMenuItem>
                     }
                     @if (mergeable.Count > 0)
                     {
