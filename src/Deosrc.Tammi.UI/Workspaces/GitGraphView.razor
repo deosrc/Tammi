@@ -1153,7 +1153,8 @@
             };
             @* Not a Fluent badge, which has a fixed height and clips what doesn't fit, so a long name or a second icon is
                cut off. *@
-            <span class="git-graph-ref git-graph-ref-icon-first git-graph-ref-@kind @(current ? "git-graph-ref-current" : null)" title="@title">
+            <span class="git-graph-ref git-graph-ref-icon-first git-graph-ref-@kind @(current ? "git-graph-ref-current" : null)" title="@title"
+                  @ondblclick="() => CheckoutLabelAsync(reference)">
                 @* Also on the remote: its icon sits close to the one that says what it is. *@
                 <span class="git-graph-ref-icons">
                     <FluentIcon Value="@ReferenceIcon(reference.Kind)" />
@@ -1166,6 +1167,17 @@
             </span>
         }
     };
+
+    // Double-clicking a branch label checks the branch out. Tags and the branch that's already checked out are left alone.
+    private async Task CheckoutLabelAsync(GitReference reference)
+    {
+        if (reference.Kind == GitReferenceKind.Tag || (reference.Kind == GitReferenceKind.LocalBranch && reference.Name == Graph.Refs.HeadBranch))
+        {
+            return;
+        }
+
+        await RunBranchAsync(() => Graph.CheckoutBranchAsync(reference.Name));
+    }
 
     private static Icon ReferenceIcon(GitReferenceKind kind) => kind switch
     {
