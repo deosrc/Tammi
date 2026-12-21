@@ -27,6 +27,20 @@ public interface IGitBranches
     Task CheckoutAsync(string path, string name, CancellationToken cancellationToken = default);
 
     /// <summary>
+    /// Compares the local branch of the same name as a remote-tracking branch (such as <c>origin/feature</c>) with it.
+    /// </summary>
+    Task<LocalBranchRelation> CompareWithLocalAsync(string path, string remoteBranch, CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Checks out the local branch of the same name as a remote-tracking branch, creating it (tracking the remote
+    /// branch) if there isn't one, then brings the remote branch's commits in as <paramref name="integration"/> says.
+    /// </summary>
+    /// <exception cref="GitCommandException">
+    /// Git failed, e.g. local changes would be overwritten or there are conflicts. The checkout stays done.
+    /// </exception>
+    Task CheckoutRemoteAsync(string path, string remoteBranch, RemoteCheckoutIntegration integration, CancellationToken cancellationToken = default);
+
+    /// <summary>
     /// Merges a branch into the checked out branch. Git fast-forwards when it can, and otherwise makes a merge commit.
     /// A conflicted merge is left in the working directory to resolve.
     /// </summary>

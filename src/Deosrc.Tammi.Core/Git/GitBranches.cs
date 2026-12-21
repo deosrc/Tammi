@@ -26,6 +26,56 @@ public sealed class GitBranches(IGitCli git) : IGitBranches
     }
 
     /// <inheritdoc />
+    public async Task<LocalBranchRelation> CompareWithLocalAsync(string path, string remoteBranch, CancellationToken cancellationToken = default)
+    {
+        string local = LocalName(remoteBranch);
+        GitCommandResult exists = await git.RunAsync(
+            path, ["show-ref", "--verify", "--quiet", $"refs/heads/{local}"], new GitCommandOptions { ThrowOnError = false }, cancellationToken)
+            .ConfigureAwait(false);
+        if (!exists.Succeeded)
+        {
+            return LocalBranchRelation.NoLocalBranch;
+        }
+
+        GitCommandResult counts = await git.RunAsync(
+            path, ["rev-list", "--left-right", "--count", $"refs/heads/{local}...refs/remotes/{remoteBranch}"], cancellationToken: cancellationToken)
+            .ConfigureAwait(false);
+        string[] parts = counts.StandardOutput.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries);
+        bool ahead = parts.Length == 2 && parts[0] != "0";
+        bool behind = parts.Length == 2 && parts[1] != "0";
+        return (ahead, behind) switch
+        {
+            (true, true) => LocalBranchRelation.Diverged,
+            (true, false) => LocalBranchRelation.Ahead,
+            (false, true) => LocalBranchRelation.Behind,
+            _ => LocalBranchRelation.Same,
+        };
+    }
+
+    /// <inheritdoc />
+    public async Task CheckoutRemoteAsync(string path, string remoteBranch, RemoteCheckoutIntegration integration, CancellationToken cancellationToken = default)
+    {
+        if (await CompareWithLocalAsync(path, remoteBranch, cancellationToken).ConfigureAwait(false) == LocalBranchRelation.NoLocalBranch)
+        {
+            await CheckoutAsync(path, remoteBranch, cancellationToken).ConfigureAwait(false);
+            return;
+        }
+
+        await git.RunAsync(path, ["switch", LocalName(remoteBranch)], cancellationToken: cancellationToken).ConfigureAwait(false);
+        switch (integration)
+        {
+            case RemoteCheckoutIntegration.Merge:
+                await MergeAsync(path, remoteBranch, cancellationToken).ConfigureAwait(false);
+                break;
+            case RemoteCheckoutIntegration.Rebase:
+                await RebaseAsync(path, remoteBranch, cancellationToken).ConfigureAwait(false);
+                break;
+        }
+    }
+
+    private static string LocalName(string remoteBranch) => remoteBranch[(remoteBranch.IndexOf('/') + 1)..];
+
+    /// <inheritdoc />
     public async Task MergeAsync(string path, string name, CancellationToken cancellationToken = default) =>
         await git.RunAsync(path, ["merge", "--no-edit", "--", name], cancellationToken: cancellationToken)
             .ConfigureAwait(false);
