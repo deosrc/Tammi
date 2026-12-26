@@ -996,6 +996,18 @@ public sealed class WorkspaceGitGraph : IMainAreaTab, IDisposable
     public Task<bool> CheckoutBranchAsync(string name) => ChangeBranchesAsync(token => _branches.CheckoutAsync(Path, name, token));
 
     /// <summary>
+    /// Compares the local branch of the same name as a remote-tracking branch with it.
+    /// </summary>
+    public Task<LocalBranchRelation> CompareWithLocalBranchAsync(string remoteBranch) => _branches.CompareWithLocalAsync(Path, remoteBranch);
+
+    /// <summary>
+    /// Checks out the local branch of a remote-tracking branch's name, and brings the remote branch's commits in as asked.
+    /// </summary>
+    /// <returns>Whether it worked. If not, <see cref="BranchProblem"/> says why.</returns>
+    public Task<bool> CheckoutRemoteBranchAsync(string remoteBranch, RemoteCheckoutIntegration integration) =>
+        ChangeBranchesAsync(token => _branches.CheckoutRemoteAsync(Path, remoteBranch, integration, token));
+
+    /// <summary>
     /// Merges a local or remote-tracking branch (such as <c>origin/feature</c>) into the checked out branch.
     /// </summary>
     /// <returns>Whether it worked. If not, <see cref="BranchProblem"/> says why.</returns>

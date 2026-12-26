@@ -68,6 +68,106 @@ public sealed class GitBranchesTests : IDisposable
         Assert.True(File.Exists(Path.Combine(mine, "feature.txt")));
     }
 
+    // A feature branch on the remote with one commit, checked out locally on main. The flags say whether each side then adds a commit.
+    private async Task<string> RemoteFeatureAsync(bool localCommit, bool remoteCommit)
+    {
+        var (remote, mine) = await CloneAsync();
+        await _branches.CreateAsync(mine, "feature", "HEAD", checkout: true, Token);
+        await _repos.CommitFileAsync(mine, "feature.txt", "f", "feature work");
+        await GitAsync(mine, "push", "--set-upstream", "origin", "feature");
+        if (remoteCommit)
+        {
+            string other = await _repos.CloneAsync(remote, "other");
+            await GitAsync(other, "switch", "feature");
+            await _repos.CommitFileAsync(other, "remote.txt", "r", "remote work");
+            await GitAsync(other, "push", "origin", "feature");
+            await GitAsync(mine, "fetch", "origin");
+        }
+
+        if (localCommit)
+        {
+            await _repos.CommitFileAsync(mine, "local.txt", "l", "local work");
+        }
+
+        await _branches.CheckoutAsync(mine, "main", Token);
+        return mine;
+    }
+
+    [Theory]
+    [InlineData(false, false, LocalBranchRelation.Same)]
+    [InlineData(false, true, LocalBranchRelation.Behind)]
+    [InlineData(true, false, LocalBranchRelation.Ahead)]
+    [InlineData(true, true, LocalBranchRelation.Diverged)]
+    public async Task CompareWithLocalAsync_ReportsTheRelation(bool localCommit, bool remoteCommit, LocalBranchRelation expected)
+    {
+        string mine = await RemoteFeatureAsync(localCommit, remoteCommit);
+
+        Assert.Equal(expected, await _branches.CompareWithLocalAsync(mine, "origin/feature", Token));
+    }
+
+    [Fact]
+    public async Task CompareWithLocalAsync_NoLocalBranch_SaysSo()
+    {
+        string mine = await RemoteFeatureAsync(false, false);
+        await GitAsync(mine, "branch", "--delete", "--force", "feature");
+
+        Assert.Equal(LocalBranchRelation.NoLocalBranch, await _branches.CompareWithLocalAsync(mine, "origin/feature", Token));
+    }
+
+    [Fact]
+    public async Task CheckoutRemoteAsync_BehindWithMerge_FastForwards()
+    {
+        string mine = await RemoteFeatureAsync(false, true);
+
+        await _branches.CheckoutRemoteAsync(mine, "origin/feature", RemoteCheckoutIntegration.Merge, Token);
+
+        Assert.Equal("feature", await GitAsync(mine, "branch", "--show-current"));
+        Assert.Equal("remote work", await GitAsync(mine, "log", "-1", "--format=%s"));
+    }
+
+    [Fact]
+    public async Task CheckoutRemoteAsync_BehindWithoutIntegration_LeavesTheLocalBranchBehind()
+    {
+        string mine = await RemoteFeatureAsync(false, true);
+
+        await _branches.CheckoutRemoteAsync(mine, "origin/feature", RemoteCheckoutIntegration.None, Token);
+
+        Assert.Equal("feature", await GitAsync(mine, "branch", "--show-current"));
+        Assert.Equal("feature work", await GitAsync(mine, "log", "-1", "--format=%s"));
+    }
+
+    [Fact]
+    public async Task CheckoutRemoteAsync_DivergedWithMerge_MakesMergeCommit()
+    {
+        string mine = await RemoteFeatureAsync(true, true);
+
+        await _branches.CheckoutRemoteAsync(mine, "origin/feature", RemoteCheckoutIntegration.Merge, Token);
+
+        Assert.Equal(3, (await GitAsync(mine, "rev-list", "--parents", "-n", "1", "HEAD")).Split(' ').Length);
+    }
+
+    [Fact]
+    public async Task CheckoutRemoteAsync_DivergedWithRebase_PutsLocalCommitsOnTopOfTheRemote()
+    {
+        string mine = await RemoteFeatureAsync(true, true);
+
+        await _branches.CheckoutRemoteAsync(mine, "origin/feature", RemoteCheckoutIntegration.Rebase, Token);
+
+        Assert.Equal("local work", await GitAsync(mine, "log", "-1", "--format=%s"));
+        Assert.Equal("remote work", await GitAsync(mine, "log", "-1", "--format=%s", "HEAD~1"));
+    }
+
+    [Fact]
+    public async Task CheckoutRemoteAsync_NoLocalBranch_CreatesATrackingBranch()
+    {
+        string mine = await RemoteFeatureAsync(false, false);
+        await GitAsync(mine, "branch", "--delete", "--force", "feature");
+
+        await _branches.CheckoutRemoteAsync(mine, "origin/feature", RemoteCheckoutIntegration.None, Token);
+
+        Assert.Equal("feature", await GitAsync(mine, "branch", "--show-current"));
+    }
+
     [Fact]
     public async Task RebaseAsync_PutsCurrentBranchOnTopOfTheOther()
     {

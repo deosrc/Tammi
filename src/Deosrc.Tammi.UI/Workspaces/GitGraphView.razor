@@ -120,6 +120,38 @@
             </PanelMessage>
         }
 
+        @if (_remoteCheckout is { } remoteCheckout)
+        {
+            <PanelMessage Intent="MessageBarIntent.Warning" Role="alertdialog"
+                          Title="@($"{remoteCheckout.LocalName} isn't up to date with {remoteCheckout.Branch}")">
+                <ChildContent>
+                    @if (remoteCheckout.Relation == LocalBranchRelation.Behind)
+                    {
+                        <text>The local branch is behind. Merge @remoteCheckout.Branch into it to bring it up to date?</text>
+                    }
+                    else
+                    {
+                        <text>The local branch and the remote branch each have commits the other lacks. Bring in @remoteCheckout.Branch
+                            with a merge commit or a rebase?</text>
+                    }
+                </ChildContent>
+                <Actions>
+                    <FluentButton Appearance="ButtonAppearance.Primary" Size="ButtonSize.Small"
+                                  OnClick="() => FinishRemoteCheckoutAsync(RemoteCheckoutIntegration.Merge)">
+                        @(remoteCheckout.Relation == LocalBranchRelation.Behind ? "Merge" : "Merge commit")
+                    </FluentButton>
+                    @if (remoteCheckout.Relation == LocalBranchRelation.Diverged)
+                    {
+                        <FluentButton Appearance="ButtonAppearance.Primary" Size="ButtonSize.Small"
+                                      OnClick="() => FinishRemoteCheckoutAsync(RemoteCheckoutIntegration.Rebase)">Rebase</FluentButton>
+                    }
+                    <FluentButton Size="ButtonSize.Small"
+                                  OnClick="() => FinishRemoteCheckoutAsync(RemoteCheckoutIntegration.None)">Checkout only</FluentButton>
+                    <FluentButton Size="ButtonSize.Small" OnClick="() => _remoteCheckout = null">Cancel</FluentButton>
+                </Actions>
+            </PanelMessage>
+        }
+
         @if (Graph.PendingReset is { } reset)
         {
             <PanelMessage Intent="MessageBarIntent.Warning" Role="alertdialog"
@@ -209,8 +241,8 @@
                     var mergeable = commitMenu.Branches.Where(b => b != Graph.Refs.HeadBranch).Concat(commitMenu.RemoteBranches).ToList();
                     @foreach (var branch in mergeable)
                     {
-                        <FluentMenuItem @key="@($"merge:{branch}")" OnClick="() => RunBranchAsync(() => Graph.MergeBranchAsync(branch))">Merge @branch</FluentMenuItem>
-                        <FluentMenuItem @key="@($"rebase:{branch}")" OnClick="() => RunBranchAsync(() => Graph.RebaseBranchAsync(branch))">Rebase onto @branch</FluentMenuItem>
+                        <FluentMenuItem @key="@($"merge:{branch}")" OnClick="() => RunBranchAsync(() => Graph.MergeBranchAsync(branch))">Merge @branch into @Graph.Refs.HeadBranch</FluentMenuItem>
+                        <FluentMenuItem @key="@($"rebase:{branch}")" OnClick="() => RunBranchAsync(() => Graph.RebaseBranchAsync(branch))">Rebase @Graph.Refs.HeadBranch onto @branch</FluentMenuItem>
                     }
                     @if (mergeable.Count > 0)
                     {
@@ -257,7 +289,7 @@
                 {
                     <FluentDivider @key="@($"remote-divider:{branch}")" />
                     <FluentMenuItem @key="@($"remote-checkout:{branch}")"
-                                    OnClick="() => RunBranchAsync(() => Graph.CheckoutBranchAsync(branch))">Checkout @branch</FluentMenuItem>
+                                    OnClick="() => StartRemoteCheckoutAsync(branch)">Checkout @branch</FluentMenuItem>
                     <FluentMenuItem @key="@($"remote-delete:{branch}")" Class="danger-menu-item"
                                     OnClick="() => ConfirmDeleteRemoteBranch(branch)">Delete remote branch @branch…</FluentMenuItem>
                 }
@@ -1153,7 +1185,8 @@
             };
             @* Not a Fluent badge, which has a fixed height and clips what doesn't fit, so a long name or a second icon is
                cut off. *@
-            <span class="git-graph-ref git-graph-ref-icon-first git-graph-ref-@kind @(current ? "git-graph-ref-current" : null)" title="@title">
+            <span class="git-graph-ref git-graph-ref-icon-first git-graph-ref-@kind @(current ? "git-graph-ref-current" : null)" title="@title"
+                  @ondblclick="() => CheckoutLabelAsync(reference)">
                 @* Also on the remote: its icon sits close to the one that says what it is. *@
                 <span class="git-graph-ref-icons">
                     <FluentIcon Value="@ReferenceIcon(reference.Kind)" />
@@ -1166,6 +1199,55 @@
             </span>
         }
     };
+
+    // Double-clicking a branch label checks the branch out. Tags and the branch that's already checked out are left alone.
+    private async Task CheckoutLabelAsync(GitReference reference)
+    {
+        if (reference.Kind == GitReferenceKind.Tag || (reference.Kind == GitReferenceKind.LocalBranch && reference.Name == Graph.Refs.HeadBranch))
+        {
+            return;
+        }
+
+        if (reference.Kind == GitReferenceKind.RemoteBranch)
+        {
+            await StartRemoteCheckoutAsync(reference.Name);
+            return;
+        }
+
+        await RunBranchAsync(() => Graph.CheckoutBranchAsync(reference.Name));
+    }
+
+    private sealed record RemoteCheckout(string Branch, LocalBranchRelation Relation)
+    {
+        public string LocalName => Branch[(Branch.IndexOf('/') + 1)..];
+    }
+
+    private RemoteCheckout? _remoteCheckout;
+
+    // Checking out a remote branch whose local branch exists on another commit asks what to do with the difference.
+    private async Task StartRemoteCheckoutAsync(string remoteBranch)
+    {
+        _commitMenu = null;
+        var relation = await Graph.CompareWithLocalBranchAsync(remoteBranch);
+        if (relation is LocalBranchRelation.Behind or LocalBranchRelation.Diverged)
+        {
+            _remoteCheckout = new RemoteCheckout(remoteBranch, relation);
+            return;
+        }
+
+        await Graph.CheckoutRemoteBranchAsync(remoteBranch, RemoteCheckoutIntegration.None);
+    }
+
+    private async Task FinishRemoteCheckoutAsync(RemoteCheckoutIntegration integration)
+    {
+        if (_remoteCheckout is not { } checkout)
+        {
+            return;
+        }
+
+        _remoteCheckout = null;
+        await Graph.CheckoutRemoteBranchAsync(checkout.Branch, integration);
+    }
 
     private static Icon ReferenceIcon(GitReferenceKind kind) => kind switch
     {
