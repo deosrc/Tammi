@@ -172,6 +172,14 @@ fluent-link {
   flex: 1;
 }
 
+/* The new workspace button, after the open tabs. */
+.app-bar-tabs > .app-bar-new-workspace {
+  display: flex;
+  flex: none;
+  align-items: center;
+  padding: 0 var(--space-1);
+}
+
 .app-bar {
   display: flex;
   flex: none;

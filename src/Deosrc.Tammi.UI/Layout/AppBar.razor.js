@@ -14,6 +14,7 @@ const interactive = [
     "[role=menuitem]",
     "[popover]",
     "fluent-button",
+    "fluent-anchor-button",
     "fluent-menu",
     "fluent-menu-list",
     "fluent-menu-item",

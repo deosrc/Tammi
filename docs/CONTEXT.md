@@ -410,6 +410,9 @@ repositories…**, a flow of two steps that reuse the Create Workspace steps for
   focused tab. Only the tabs that can be closed move (workspaces, repositories, New workspace and AI Usage): Home and
   Repositories are always first and Settings is always last, and no tab can be moved before or after them. A new tab
   opens at the end.
+- **New workspace button:** a + button follows the last of the tabs that can be closed (or Repositories when none
+  are open), before Settings. It starts the Create Workspace flow, or goes back to its tab if the flow is already open.
+  It stays in sight when tabs don't all fit.
 - **Reopening tabs:** the workspaces open in tabs, their order and the tab that was shown are kept in the app's data
   folder as they change. When the app starts, it opens those tabs again, and shows the one that was shown, if any.
   A workspace that's no longer listed, or can't be read, is skipped. Each workspace's own tabs are restored when its
