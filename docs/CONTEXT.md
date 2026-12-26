@@ -410,6 +410,10 @@ repositories…**, a flow of two steps that reuse the Create Workspace steps for
   focused tab. Only the tabs that can be closed move (workspaces, repositories, New workspace and AI Usage): Home and
   Repositories are always first and Settings is always last, and no tab can be moved before or after them. A new tab
   opens at the end.
+- **Switching tabs:** Ctrl+Tab shows the next main tab and Ctrl+Shift+Tab the previous one, in the order they're in the
+  bar, going round from the last to Home and back. Every main tab but Settings counts, including those there's no room
+  for. From Settings, Ctrl+Tab shows Home and Ctrl+Shift+Tab the tab before Settings. It works
+  wherever the focus is, terminals and editors included, so programs in a terminal don't get these keys.
 - **New workspace button:** a + button follows the last of the tabs that can be closed (or Repositories when none
   are open), before Settings. It starts the Create Workspace flow, or goes back to its tab if the flow is already open.
   It stays in sight when tabs don't all fit.

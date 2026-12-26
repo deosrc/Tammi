@@ -16,9 +16,10 @@
 
 @* The app's main tabs: Home and Repositories, then a tab for each workspace, repository and flow that is open, in the
    order they were opened unless the user has moved them, and Settings at the far end. Only the tabs between
-   Repositories and Settings can be moved. After those tabs comes a + button, which starts a new workspace. *@
+   Repositories and Settings can be moved. After those tabs comes a + button, which starts a new workspace. Ctrl+Tab and
+   Ctrl+Shift+Tab switch between the tabs other than Settings. *@
 <TabBar Class="app-bar-tabs" AriaLabel="Main" FixedItems="FixedItems" Items="OpenItems" TrailingItems="SettingsItems"
-        OnClose="CloseAsync" OnMove="Move">
+        OnClose="CloseAsync" OnMove="Move" SwitchWithCtrlTab="true">
     <EndContent>
         <div class="app-bar-new-workspace">
             <FluentAnchorButton Appearance="ButtonAppearance.Transparent" IconOnly="true" Href="@AppRoutes.NewWorkspace"
