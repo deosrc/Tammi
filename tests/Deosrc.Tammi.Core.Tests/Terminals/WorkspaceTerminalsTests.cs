@@ -104,6 +104,27 @@ public sealed class WorkspaceTerminalsTests : IAsyncDisposable
         Assert.Equal("Run 2", _terminals.StartCommand(_workspace, _workspace.Folder, "Run", "make").Name);
     }
 
+    [Fact]
+    public async Task Rename_ShowsTheUsersName_UntilItsRemoved()
+    {
+        var terminal = _terminals.Start(_workspace);
+        var changed = new List<string>();
+        _terminals.Changed += changed.Add;
+
+        terminal.Rename("Server");
+        terminal.Rename("Server");
+
+        Assert.Equal("Server", terminal.DisplayName);
+        Assert.Equal(WorkspaceTerminals.WorkspaceFolderTerminalName, terminal.Name);
+        Assert.Equal([_workspace.Id], changed);
+
+        terminal.Rename("");
+
+        Assert.Equal(terminal.Name, terminal.DisplayName);
+        Assert.Equal([_workspace.Id, _workspace.Id], changed);
+        await _terminals.CloseAsync(terminal);
+    }
+
     private static async Task WaitUntilAsync(Func<bool> condition)
     {
         var deadline = DateTime.UtcNow + Timeout;

@@ -19,8 +19,9 @@ public interface IMainAreaTab
     string Name { get; }
 
     /// <summary>
-    /// The name its tab shows: <see cref="Name"/>, unless the tab's program has renamed it, as a terminal or agent
-    /// does by setting its terminal's title.
+    /// The name its tab shows: <see cref="Name"/>, unless the user has renamed the tab (see
+    /// <see cref="IWorkspaceProcess.Rename"/>), or else its program has, as a terminal or agent does by setting its
+    /// terminal's title.
     /// </summary>
     string DisplayName => Name;
 

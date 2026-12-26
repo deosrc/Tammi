@@ -28,7 +28,7 @@
         @* The repository's own git graph is always the first tab, and the last opens the New menu. The tabs between
            them can be moved. *@
         <TabBar Class="session-tabs" AriaLabel="Repository" FixedItems="PrimaryItems" Items="TabItems"
-                OnClose="CloseTabItemAsync" OnMove="MoveTab">
+                OnClose="CloseTabItemAsync" OnMove="MoveTab" OnRename="RenameTab">
             <EndContent>
                 <NewTabMenu AgentDefinitions="AgentDefinitions" OnTerminal="_ => StartTerminal()"
                             OnAgent="request => StartAgentAsync(request.Definition)" />
@@ -214,7 +214,12 @@
                 builder.CloseComponent();
             }
             : null,
-        ReferenceEquals(tab, _shown));
+        ReferenceEquals(tab, _shown),
+        Renamable: tab is IWorkspaceProcess,
+        UserName: (tab as IWorkspaceProcess)?.UserName);
+
+    private void RenameTab(TabBarRename rename) =>
+        (_tabs.FirstOrDefault(tab => tab.Id == rename.Item.Key) as IWorkspaceProcess)?.Rename(rename.Name);
 
     private Task CloseTabItemAsync(TabBarItem item) =>
         _tabs.FirstOrDefault(tab => tab.Id == item.Key) is { } tab ? CloseTabAsync(tab) : Task.CompletedTask;

@@ -1,3 +1,4 @@
+@using Deosrc.Tammi.Core.Workspaces
 @implements IAsyncDisposable
 @inject IJSRuntime JS
 @inject NavigationManager Navigation
@@ -8,7 +9,8 @@
    menu of the closable tabs comes just before the trailing tabs. The fixed and trailing tabs are always in sight, so
    they aren't in the menu. With OnMove, the closable tabs can be put in another order, by dragging them or with
    Ctrl+Shift+Left and Right. They stay between the fixed and trailing tabs. With SwitchWithCtrlTab, Ctrl+Tab and
-   Ctrl+Shift+Tab switch between the fixed and closable tabs. *@
+   Ctrl+Shift+Tab switch between the fixed and closable tabs. A closable tab that's renamable has a right-click menu to
+   rename it, which edits its name in place: Enter or leaving the field keeps it, and Escape doesn't. *@
 <nav class="tab-bar @Class" aria-label="@AriaLabel">
     @foreach (var item in FixedItems)
     {
@@ -58,6 +60,21 @@
     </div>
 </nav>
 
+@if (_menu is { } menu)
+{
+    <PointMenu @key="menu" X="menu.X" Y="menu.Y" Label="@(menu.Item.Label ?? menu.Item.Title)" OnClose="() => _menu = null">
+        <FluentMenuItem IconStart="@(new Icons.Regular.Size20.Rename())" OnClick="() => StartRename(menu.Item)">
+            Rename…
+        </FluentMenuItem>
+        @if (menu.Item.UserName is not null)
+        {
+            <FluentMenuItem IconStart="@(new Icons.Regular.Size20.ArrowReset())" OnClick="() => ResetNameAsync(menu.Item)">
+                Use automatic name
+            </FluentMenuItem>
+        }
+    </PointMenu>
+}
+
 @code {
     private static int _count;
 
@@ -68,6 +85,16 @@
     private DotNetObjectReference<TabBar>? _self;
     private bool _overflowing;
     private bool _disposed;
+    private TabMenu? _menu;
+
+    // The tab being renamed, if any, what's in its field, and what the field started with.
+    private string? _renamingKey;
+    private string _draft = "";
+    private string _original = "";
+
+    // The field is focused once it has rendered, and the tab after the field has gone by the keyboard.
+    private bool _focusField;
+    private string? _focusKey;
 
     /// <summary>
     /// The bar's name for assistive technology.
@@ -101,6 +128,12 @@
     public EventCallback<TabBarMove> OnMove { get; set; }
 
     /// <summary>
+    /// Raised when the user renames one of <see cref="Items"/> that's <see cref="TabBarItem.Renamable"/>.
+    /// </summary>
+    [Parameter]
+    public EventCallback<TabBarRename> OnRename { get; set; }
+
+    /// <summary>
     /// Always after the tabs, and never hidden with them, e.g. a button that opens a new tab.
     /// </summary>
     [Parameter]
@@ -126,6 +159,15 @@
     [Parameter]
     public string? Class { get; set; }
 
+    protected override void OnParametersSet()
+    {
+        // The tab being renamed has gone, e.g. it was closed.
+        if (_renamingKey is not null && !Items.Any(item => item.Key == _renamingKey))
+        {
+            _renamingKey = null;
+        }
+    }
+
     protected override async Task OnAfterRenderAsync(bool firstRender)
     {
         if (firstRender)
@@ -143,6 +185,17 @@
                 SwitchWithCtrlTab);
         }
 
+        if (_module is not null && _focusField)
+        {
+            _focusField = false;
+            await _module.InvokeVoidAsync("focusNameField", _scroller);
+        }
+
+        if (_module is not null && _focusKey is { } key)
+        {
+            _focusKey = null;
+            await _module.InvokeVoidAsync("focusTab", _scroller, key);
+        }
     }
 
     /// <summary>
@@ -188,11 +241,81 @@
         }
     }
 
-    private bool IsMovable(TabBarItem item, bool closable) => closable && OnMove.HasDelegate;
+    private bool IsMovable(TabBarItem item, bool closable) =>
+        closable && OnMove.HasDelegate && item.Key != _renamingKey;
+
+    private bool HasMenu(TabBarItem item, bool closable) => closable && item.Renamable && OnRename.HasDelegate;
+
+    private void OpenMenu(TabBarItem item, bool closable, MouseEventArgs e)
+    {
+        if (HasMenu(item, closable))
+        {
+            _menu = new TabMenu(item, e.ClientX, e.ClientY);
+        }
+    }
+
+    private void StartRename(TabBarItem item)
+    {
+        _menu = null;
+        _renamingKey = item.Key;
+        _draft = _original = item.Label ?? item.Title;
+        _focusField = true;
+    }
+
+    private Task ResetNameAsync(TabBarItem item)
+    {
+        _menu = null;
+        return OnRename.InvokeAsync(new TabBarRename(item, null));
+    }
+
+    private Task OnNameKeyDownAsync(TabBarItem item, KeyboardEventArgs e)
+    {
+        if (e.Key is not ("Enter" or "Escape"))
+        {
+            return Task.CompletedTask;
+        }
+
+        _focusKey = item.Key;
+        if (e.Key == "Enter")
+        {
+            return FinishRenameAsync(item);
+        }
+
+        _renamingKey = null;
+        return Task.CompletedTask;
+    }
+
+    private Task FinishRenameAsync(TabBarItem item)
+    {
+        // Leaving the field also follows Enter and Escape, as the field goes.
+        if (_renamingKey != item.Key)
+        {
+            return Task.CompletedTask;
+        }
+
+        _renamingKey = null;
+
+        // A name left as it was isn't the user's choice, so the program can still change it.
+        return _draft == _original ? Task.CompletedTask : OnRename.InvokeAsync(new TabBarRename(item, _draft));
+    }
 
     private RenderFragment Tab(TabBarItem item, bool closable) =>
-        @<div class="tab-bar-tab @(item.Active ? "active" : null) @(closable ? "closable" : null) @(IsMovable(item, closable) ? "movable" : null)"
-              data-key="@item.Key" @key="item.Key">
+        @<div class="tab-bar-tab @(item.Active ? "active" : null) @(closable ? "closable" : null) @(IsMovable(item, closable) ? "movable" : null) @(item.Key == _renamingKey ? "renaming" : null)"
+              data-key="@item.Key" @key="item.Key"
+              @oncontextmenu="e => OpenMenu(item, closable, e)" @oncontextmenu:preventDefault="@(HasMenu(item, closable) && item.Key != _renamingKey)">
+            @if (item.Key == _renamingKey)
+            {
+                <span class="tab-bar-rename" @onkeydown="e => OnNameKeyDownAsync(item, e)" @onfocusout="() => FinishRenameAsync(item)">
+                    @if (item.Icon is not null)
+                    {
+                        <span class="tab-bar-slot">@item.Icon</span>
+                    }
+                    <FluentTextInput @bind-Value="_draft" Immediate="true" Spellcheck="false"
+                                     maxlength="@TabNames.MaxLength" aria-label="Tab name" />
+                </span>
+            }
+            else
+            {
             @* Links can be dragged out of the page on their own: here a drag moves the tab instead. *@
             <a class="tab-bar-label @(item.Label is null ? "icon-only" : null)" href="@item.Href" title="@item.Title"
                draggable="false" aria-label="@(item.Label is null ? item.Title : null)" aria-current="@(item.Active ? "page" : null)"
@@ -210,6 +333,7 @@
                     <span class="tab-bar-slot">@item.Indicator</span>
                 }
             </a>
+            }
             @if (closable)
             {
                 <FluentButton Class="tab-bar-close" Appearance="ButtonAppearance.Transparent" Size="ButtonSize.Small"
@@ -241,4 +365,6 @@
 
         _self?.Dispose();
     }
+
+    private sealed record TabMenu(TabBarItem Item, double X, double Y);
 }

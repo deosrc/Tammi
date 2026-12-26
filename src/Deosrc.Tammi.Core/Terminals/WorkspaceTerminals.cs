@@ -23,8 +23,8 @@ public sealed class WorkspaceTerminals(TerminalLauncher launcher, ILogger<Worksp
     private bool _disposed;
 
     /// <summary>
-    /// Raised with a workspace's ID when one of its terminals starts, exits or is closed. It can be raised on a
-    /// background thread.
+    /// Raised with a workspace's ID when one of its terminals starts, is renamed, exits or is closed. It can be raised
+    /// on a background thread.
     /// </summary>
     public event Action<string>? Changed;
 
@@ -126,6 +126,7 @@ public sealed class WorkspaceTerminals(TerminalLauncher launcher, ILogger<Worksp
             terminal.Session.Pty.ProcessId,
             folder);
         terminal.Session.TitleChanged += () => Changed?.Invoke(terminal.WorkspaceId);
+        terminal.Renamed += () => Changed?.Invoke(terminal.WorkspaceId);
         _ = terminal.Session.Pty.Exited.ContinueWith(
             exited =>
             {

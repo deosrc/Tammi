@@ -464,6 +464,73 @@ public sealed class WorkspaceAgentsTests : IAsyncDisposable
     }
 
     [Fact]
+    public async Task Rename_ShowsTheUsersNameOverTheAgentsTitles()
+    {
+        var agent = await _agents.StartAsync(_workspace, Resumable);
+        var changes = 0;
+        _agents.Changed += _ => changes++;
+
+        agent.Rename("  Login bug ");
+
+        Assert.Equal("Login bug", agent.DisplayName);
+        Assert.True(changes > 0);
+
+        _pty.Sessions[0].Output("\u001b]0;Fix the bug\u0007");
+        await WaitForAsync(() => agent.LastTitle == "Fix the bug");
+
+        Assert.Equal("Login bug", agent.DisplayName);
+
+        agent.Rename(" ");
+
+        Assert.Null(agent.UserName);
+        Assert.Equal("Fix the bug", agent.DisplayName);
+    }
+
+    [Fact]
+    public async Task Rename_IsRecordedWithTheSession_AndKeptWhenItsResumed()
+    {
+        var agent = await _agents.StartAsync(_workspace, Resumable);
+
+        agent.Rename("Login bug");
+        var recorded = await WaitForSessionAsync(session => session.UserName == "Login bug");
+        await _agents.CloseAsync(agent);
+        var resumed = await _agents.ResumeAsync(_workspace, recorded);
+
+        Assert.Equal("Login bug", resumed.DisplayName);
+        Assert.Equal("Login bug", Assert.Single(await ListSessionsAsync()).UserName);
+
+        resumed.Rename(null);
+
+        await WaitForSessionAsync(session => session.UserName is null);
+    }
+
+    [Fact]
+    public async Task Rename_AfterTheAgentEnds_IsRecorded()
+    {
+        var agent = await _agents.StartAsync(_workspace, Resumable);
+        _pty.Sessions[0].Exit(0);
+        await WaitForSessionAsync(session => session.LastEndedAt is not null);
+
+        agent.Rename("Login bug");
+
+        await WaitForSessionAsync(session => session.UserName == "Login bug");
+    }
+
+    [Fact]
+    public async Task Rename_AfterTheAgentEndsAndItsSessionIsForgotten_DoesntRecordItAgain()
+    {
+        var agent = await _agents.StartAsync(_workspace, Resumable);
+        _pty.Sessions[0].Exit(0);
+        var ended = await WaitForSessionAsync(session => session.LastEndedAt is not null);
+        await _agents.SessionsOf(_workspace).ForgetAsync(ended.Id, TestContext.Current.CancellationToken);
+
+        agent.Rename("Login bug");
+        await Task.Delay(TimeSpan.FromMilliseconds(100), TestContext.Current.CancellationToken);
+
+        Assert.Empty(await ListSessionsAsync());
+    }
+
+    [Fact]
     public async Task AgentEnds_RecordsItsTitleAtOnce()
     {
         var agent = await _agents.StartAsync(_workspace, Resumable);

@@ -6,7 +6,8 @@
 
 @* The History tab's content: a card for each of the workspace's Agent Sessions. Those running in one of its agents come
    first, highlighted with their state, and can be shown; then past ones, newest first, which can be resumed or
-   forgotten. Each is named by the last title its agent set, if any, to tell them apart. *@
+   forgotten. Each is named by the name the user gave it, or else the last title its agent set, if
+   any, to tell them apart. *@
 <div class="workspace-history">
     <h2>History</h2>
     @if (_error is not null)
@@ -63,7 +64,7 @@
                         {
                             <AgentIcon Definition="definition" />
                         }
-                        <div class="agent-session-name" title="@session.WorkingDirectory">@(session.LastTitle ?? session.AgentName)</div>
+                        <div class="agent-session-name" title="@session.WorkingDirectory">@(session.UserName ?? session.LastTitle ?? session.AgentName)</div>
                     </div>
                     <div class="agent-session-body">
                         <div class="agent-session-details">

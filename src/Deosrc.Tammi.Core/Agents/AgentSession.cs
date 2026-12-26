@@ -30,6 +30,10 @@ namespace Deosrc.Tammi.Core.Agents;
 /// session warns that it was interrupted (see <see cref="WorkspaceAgent.Interrupted"/>). Agents without hooks don't
 /// report their work, so it's never set for them.
 /// </param>
+/// <param name="UserName">
+/// The name the user gave the agent's tab, which the agent has again when the session is resumed, or <c>null</c> if they
+/// haven't.
+/// </param>
 public sealed record AgentSession(
     string Id,
     string AgentName,
@@ -38,7 +42,8 @@ public sealed record AgentSession(
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] DateTimeOffset? CreatedAt = null,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] DateTimeOffset? LastEndedAt = null,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? LastTitle = null,
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] bool Unfinished = false)
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] bool Unfinished = false,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? UserName = null)
 {
     /// <summary>
     /// Records the session an agent is running.

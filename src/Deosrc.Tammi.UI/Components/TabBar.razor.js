@@ -17,17 +17,18 @@ export function observe(scroller, dotNet, ctrlTab) {
 
         let hidden = false;
         if (scroller.scrollWidth > scroller.clientWidth + 1) {
-            // The tab shown keeps its place, and its room. The others take what's left, in order, until one doesn't fit.
+            // The tab shown keeps its place, and its room, as does one being renamed. The others take what's left, in order, until one doesn't fit.
             let remaining = scroller.clientWidth;
+            const kept = (tab) => tab.classList.contains("active") || tab.classList.contains("renaming");
             for (const tab of tabs) {
-                if (tab.classList.contains("active")) {
+                if (kept(tab)) {
                     remaining -= tab.offsetWidth;
                 }
             }
 
             let full = false;
             for (const tab of tabs) {
-                if (tab.classList.contains("active")) {
+                if (kept(tab)) {
                     continue;
                 }
 
@@ -96,13 +97,14 @@ function allowSwitching(bar) {
 
         take(event);
         switched = true;
-        const links = [...bar.querySelectorAll(".tab-bar-label")]
-            .filter((link) => !link.closest(".tab-bar-trailing"));
-        const shown = links.findIndex((link) => link.getAttribute("aria-current") === "page");
+        // A tab being renamed has no link to go to, but the one shown still says where to start from.
+        const tabs = [...bar.querySelectorAll(".tab-bar-tab")].filter((tab) => !tab.closest(".tab-bar-trailing")
+            && (tab.classList.contains("active") || tab.querySelector(".tab-bar-label")));
+        const shown = tabs.findIndex((tab) => tab.classList.contains("active"));
         const step = event.shiftKey ? -1 : 1;
         // With none of them shown, it starts from the first, or the last going backwards.
-        const next = shown < 0 ? (step > 0 ? 0 : links.length - 1) : (shown + step + links.length) % links.length;
-        links[next]?.click();
+        const next = shown < 0 ? (step > 0 ? 0 : tabs.length - 1) : (shown + step + tabs.length) % tabs.length;
+        tabs[next]?.querySelector(".tab-bar-label")?.click();
     };
 
     const onKeyUp = (event) => {
@@ -122,6 +124,19 @@ function allowSwitching(bar) {
             window.removeEventListener("keyup", onKeyUp, true);
         },
     };
+}
+
+// Focuses the field of the tab being renamed, with the whole name selected, ready to be typed over.
+export function focusNameField(scroller) {
+    const field = scroller.querySelector(".renaming fluent-text-input");
+    field?.focus();
+    field?.select();
+}
+
+// Gives a tab the focus back after it was renamed with the keyboard.
+export function focusTab(scroller, key) {
+    const tab = [...scroller.children].find((child) => child.dataset.key === key);
+    tab?.querySelector(".tab-bar-label")?.focus();
 }
 
 // How far, in pixels, the pointer moves with the button held before it's a drag rather than a click.

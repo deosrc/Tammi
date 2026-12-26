@@ -22,4 +22,16 @@ public interface IWorkspaceProcess : IMainAreaTab
     /// Whether the process has ended.
     /// </summary>
     bool HasExited { get; }
+
+    /// <summary>
+    /// The name the user has given the tab, or <c>null</c> if they haven't. It's shown instead of any title the program
+    /// sets.
+    /// </summary>
+    string? UserName { get; }
+
+    /// <summary>
+    /// Gives the tab a name of the user's choosing (see <see cref="TabNames.Normalize"/>). A <c>null</c> or blank name
+    /// removes it, so the program names the tab again.
+    /// </summary>
+    void Rename(string? name);
 }
