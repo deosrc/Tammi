@@ -8,9 +8,9 @@
    (e.g. a menu to open a new one), and the trailing tabs, which sit at the far end. When tabs are hidden, a More Tabs
    menu of the closable tabs comes just before the trailing tabs. The fixed and trailing tabs are always in sight, so
    they aren't in the menu. With OnMove, the closable tabs can be put in another order, by dragging them or with
-   Ctrl+Shift+Left and Right. They stay between the fixed and trailing tabs. A closable tab that's renamable has a
-   right-click menu to rename it, which edits its name in place: Enter or leaving the field keeps it, and Escape
-   doesn't. *@
+   Ctrl+Shift+Left and Right. They stay between the fixed and trailing tabs. With SwitchWithCtrlTab, Ctrl+Tab and
+   Ctrl+Shift+Tab switch between the fixed and closable tabs. A closable tab that's renamable has a right-click menu to
+   rename it, which edits its name in place: Enter or leaving the field keeps it, and Escape doesn't. *@
 <nav class="tab-bar @Class" aria-label="@AriaLabel">
     @foreach (var item in FixedItems)
     {
@@ -146,6 +146,14 @@
     public IReadOnlyList<TabBarItem> TrailingItems { get; set; } = [];
 
     /// <summary>
+    /// Whether Ctrl+Tab shows the next of the bar's tabs, and Ctrl+Shift+Tab the previous one, wherever the focus is.
+    /// <see cref="TrailingItems"/> are left out.
+    /// Only one bar on a page should have this. Read when the bar is first shown.
+    /// </summary>
+    [Parameter]
+    public bool SwitchWithCtrlTab { get; set; }
+
+    /// <summary>
     /// Extra CSS classes for the bar, e.g. its colours and height.
     /// </summary>
     [Parameter]
@@ -173,7 +181,8 @@
             }
 
             _self = DotNetObjectReference.Create(this);
-            _observer = await _module.InvokeAsync<IJSObjectReference>("observe", _scroller, _self);
+            _observer = await _module.InvokeAsync<IJSObjectReference>("observe", _scroller, _self,
+                SwitchWithCtrlTab);
         }
 
         if (_module is not null && _focusField)

@@ -1,9 +1,11 @@
 // Fits the TabBar's closable tabs into the room for them: tabs that don't fit are hidden, and the tab shown never is.
 // Tells the TabBar when any are hidden, so it offers a menu of them all. Also lets the user move the tabs marked
-// movable, by dragging them or with Ctrl+Shift+Left and Right, and tells the TabBar where they put them.
+// movable, by dragging them or with Ctrl+Shift+Left and Right, and tells the TabBar where they put them. A bar can also
+// have its tabs switched between with Ctrl+Tab and Ctrl+Shift+Tab.
 
-// Watches the element that holds the tabs. Returns an object to dispose when the bar goes.
-export function observe(scroller, dotNet) {
+// Watches the element that holds the tabs. With ctrlTab, Ctrl+Tab switches between the bar's tabs. Returns an object
+// to dispose when the bar goes.
+export function observe(scroller, dotNet, ctrlTab) {
     let last = null;
     const fit = () => {
         const tabs = [...scroller.children];
@@ -61,12 +63,65 @@ export function observe(scroller, dotNet) {
     });
     fit();
     const reorder = allowReordering(scroller, dotNet);
+    const switching = ctrlTab ? allowSwitching(scroller.parentElement) : null;
 
     return {
         dispose() {
             resize.disconnect();
             mutation.disconnect();
             reorder.dispose();
+            switching?.dispose();
+        },
+    };
+}
+
+// Ctrl+Tab shows the tab after the one shown, and Ctrl+Shift+Tab the one before, going round at the ends. The fixed
+// and closable tabs count, in the order shown, including those there's no room for. The trailing tabs don't: from one
+// of them, it goes to the first or last of the others.
+function allowSwitching(bar) {
+    // Whether the Tab key now held was used to switch, so its release is kept from whatever has the focus too.
+    let switched = false;
+
+    // WebKitGTK (the Linux web view) names Shift+Tab's key 'Unidentified', so the key is told by its code.
+    const isTab = (event) => event.code === "Tab" || event.key === "Tab";
+
+    const take = (event) => {
+        event.preventDefault();
+        event.stopImmediatePropagation();
+    };
+
+    const onKeyDown = (event) => {
+        if (!isTab(event) || !event.ctrlKey || event.altKey || event.metaKey) {
+            return;
+        }
+
+        take(event);
+        switched = true;
+        // A tab being renamed has no link to go to, but the one shown still says where to start from.
+        const tabs = [...bar.querySelectorAll(".tab-bar-tab")].filter((tab) => !tab.closest(".tab-bar-trailing")
+            && (tab.classList.contains("active") || tab.querySelector(".tab-bar-label")));
+        const shown = tabs.findIndex((tab) => tab.classList.contains("active"));
+        const step = event.shiftKey ? -1 : 1;
+        // With none of them shown, it starts from the first, or the last going backwards.
+        const next = shown < 0 ? (step > 0 ? 0 : tabs.length - 1) : (shown + step + tabs.length) % tabs.length;
+        tabs[next]?.querySelector(".tab-bar-label")?.click();
+    };
+
+    const onKeyUp = (event) => {
+        if (switched && isTab(event)) {
+            switched = false;
+            take(event);
+        }
+    };
+
+    // Captured on the window, ahead of terminals and editors, which would otherwise take the key.
+    window.addEventListener("keydown", onKeyDown, true);
+    window.addEventListener("keyup", onKeyUp, true);
+
+    return {
+        dispose() {
+            window.removeEventListener("keydown", onKeyDown, true);
+            window.removeEventListener("keyup", onKeyUp, true);
         },
     };
 }
