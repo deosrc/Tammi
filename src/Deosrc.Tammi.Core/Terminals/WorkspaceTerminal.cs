@@ -11,6 +11,8 @@ namespace Deosrc.Tammi.Core.Terminals;
 /// </remarks>
 public sealed class WorkspaceTerminal : IWorkspaceProcess
 {
+    private volatile string? _userName;
+
     internal WorkspaceTerminal(string workspaceId, string name, string workingDirectory, IPtySession pty)
     {
         WorkspaceId = workspaceId;
@@ -31,7 +33,15 @@ public sealed class WorkspaceTerminal : IWorkspaceProcess
     public string Name { get; }
 
     /// <inheritdoc />
-    public string DisplayName => Session.Title ?? Name;
+    public string DisplayName => _userName ?? Session.Title ?? Name;
+
+    /// <inheritdoc />
+    public string? UserName => _userName;
+
+    /// <summary>
+    /// Raised when <see cref="UserName"/> changes.
+    /// </summary>
+    internal event Action? Renamed;
 
     /// <summary>
     /// The folder the shell was started in.
@@ -50,4 +60,15 @@ public sealed class WorkspaceTerminal : IWorkspaceProcess
 
     /// <inheritdoc />
     public long StartOrder { get; }
+
+    /// <inheritdoc />
+    public void Rename(string? name)
+    {
+        var userName = TabNames.Normalize(name);
+        if (userName != _userName)
+        {
+            _userName = userName;
+            Renamed?.Invoke();
+        }
+    }
 }

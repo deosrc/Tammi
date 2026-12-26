@@ -15,17 +15,18 @@ export function observe(scroller, dotNet) {
 
         let hidden = false;
         if (scroller.scrollWidth > scroller.clientWidth + 1) {
-            // The tab shown keeps its place, and its room. The others take what's left, in order, until one doesn't fit.
+            // The tab shown keeps its place, and its room, as does one being renamed. The others take what's left, in order, until one doesn't fit.
             let remaining = scroller.clientWidth;
+            const kept = (tab) => tab.classList.contains("active") || tab.classList.contains("renaming");
             for (const tab of tabs) {
-                if (tab.classList.contains("active")) {
+                if (kept(tab)) {
                     remaining -= tab.offsetWidth;
                 }
             }
 
             let full = false;
             for (const tab of tabs) {
-                if (tab.classList.contains("active")) {
+                if (kept(tab)) {
                     continue;
                 }
 
@@ -68,6 +69,19 @@ export function observe(scroller, dotNet) {
             reorder.dispose();
         },
     };
+}
+
+// Focuses the field of the tab being renamed, with the whole name selected, ready to be typed over.
+export function focusNameField(scroller) {
+    const field = scroller.querySelector(".renaming fluent-text-input");
+    field?.focus();
+    field?.select();
+}
+
+// Gives a tab the focus back after it was renamed with the keyboard.
+export function focusTab(scroller, key) {
+    const tab = [...scroller.children].find((child) => child.dataset.key === key);
+    tab?.querySelector(".tab-bar-label")?.focus();
 }
 
 // How far, in pixels, the pointer moves with the button held before it's a drag rather than a click.

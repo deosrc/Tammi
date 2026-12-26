@@ -223,4 +223,84 @@ public sealed class TabBarTests : BunitContext
 
         Assert.Null(moved);
     }
+
+    private IRenderedComponent<TabBar> RenderRenamable(List<TabBarRename> renames, string? userName = null) =>
+        Render<TabBar>(parameters => parameters
+            .Add(bar => bar.AriaLabel, "Main")
+            .Add(bar => bar.Items, [Item("one", "One") with { Renamable = true, UserName = userName }])
+            .Add(bar => bar.OnRename, EventCallback.Factory.Create<TabBarRename>(this, renames.Add)));
+
+    // Fluent's menu items are clicked by its script, so their callback is invoked instead.
+    private static Task ChooseFromMenuAsync(IRenderedComponent<TabBar> bar, string label)
+    {
+        bar.Find(".tab-bar-tab").ContextMenu();
+        var item = bar.FindComponents<FluentMenuItem>().Single(item => item.Find("fluent-menu-item").TextContent.Trim() == label);
+        return bar.InvokeAsync(() => item.Instance.OnClick.InvokeAsync());
+    }
+
+    private static Task TypeAsync(IRenderedComponent<TabBar> bar, string text) =>
+        bar.InvokeAsync(() => bar.FindComponent<FluentTextInput>().Instance.ValueChanged.InvokeAsync(text));
+
+    [Theory]
+    [InlineData("Enter", "Server")]
+    [InlineData("Escape", null)]
+    public async Task Renaming_EnterKeepsTheName_AndEscapeDoesnt(string key, string? expected)
+    {
+        var renames = new List<TabBarRename>();
+        var bar = RenderRenamable(renames);
+
+        await ChooseFromMenuAsync(bar, "Rename…");
+        Assert.Empty(bar.FindAll("a.tab-bar-label"));
+        await TypeAsync(bar, "Server");
+        bar.Find(".tab-bar-rename").KeyDown(key);
+
+        Assert.Equal(expected, renames.SingleOrDefault()?.Name);
+        Assert.Single(bar.FindAll("a.tab-bar-label"));
+    }
+
+    [Fact]
+    public async Task Renaming_LeavingTheFieldKeepsTheName()
+    {
+        var renames = new List<TabBarRename>();
+        var bar = RenderRenamable(renames);
+
+        await ChooseFromMenuAsync(bar, "Rename…");
+        await TypeAsync(bar, "Server");
+        bar.Find(".tab-bar-rename").FocusOut();
+
+        Assert.Equal("Server", Assert.Single(renames).Name);
+    }
+
+    [Fact]
+    public async Task Renaming_ANameLeftAsItWas_RaisesNothing()
+    {
+        var renames = new List<TabBarRename>();
+        var bar = RenderRenamable(renames);
+
+        await ChooseFromMenuAsync(bar, "Rename…");
+        bar.Find(".tab-bar-rename").KeyDown("Enter");
+
+        Assert.Empty(renames);
+    }
+
+    [Fact]
+    public async Task ATabTheUserNamed_OffersToUseItsAutomaticName()
+    {
+        var renames = new List<TabBarRename>();
+        var bar = RenderRenamable(renames, userName: "One");
+
+        await ChooseFromMenuAsync(bar, "Use automatic name");
+
+        Assert.Null(Assert.Single(renames).Name);
+    }
+
+    [Fact]
+    public void ATabThatIsntRenamable_HasNoMenu()
+    {
+        var bar = Render(items: [Item("one", "One")]);
+
+        bar.Find(".tab-bar-tab").ContextMenu();
+
+        Assert.Empty(bar.FindAll("fluent-menu-item"));
+    }
 }

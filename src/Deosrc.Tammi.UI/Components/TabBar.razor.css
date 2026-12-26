@@ -85,6 +85,18 @@
     text-decoration: none;
 }
 
+/* A tab being renamed: its icon and the field for its name, in place of the link. */
+.tab-bar-rename {
+    display: flex;
+    align-items: center;
+    gap: var(--space-2);
+    padding: 0 var(--space-1) 0 var(--space-4);
+}
+
+.tab-bar-rename ::deep fluent-text-input {
+    width: 180px;
+}
+
 /* A tab with no close button (a fixed or trailing one) has the same room after its content as before it. */
 .tab-bar-tab:not(.closable) .tab-bar-label:not(.icon-only) {
     padding-right: var(--space-4);

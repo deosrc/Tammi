@@ -254,7 +254,8 @@ else
             @* The first tab is the dashboard and the last opens the New menu, so they're always there. The tabs between
                them can be moved. *@
             <TabBar Class="session-tabs" AriaLabel="Workspace" FixedItems="DashboardItems" Items="TabItems"
-                    OnClose="CloseTabItemAsync" OnMove="MoveTab">
+                    OnClose="CloseTabItemAsync" OnMove="MoveTab"
+                    OnRename="RenameTab">
                 <EndContent>
                     <NewTabMenu AgentDefinitions="AgentDefinitions" Repositories="_listing?.Workspace?.Repositories ?? []"
                                 GitTargets="@(_listing?.Workspace?.Repositories.Count > 0 ? GraphTargets().ToList() : null)"
@@ -274,7 +275,7 @@ else
                 <PanelMessage @key="(nameof(WorkspaceAgent.Interrupted), interrupted)" Intent="MessageBarIntent.Warning"
                               OnDismiss="() => DismissInterruptionAsync(interrupted)">
                     <CopyOnClick Block="true">
-                        @($"{interrupted.Name}'s session was interrupted. There may be unfinished work in the workspace.")
+                        @($"{interrupted.UserName ?? interrupted.Name}'s session was interrupted. There may be unfinished work in the workspace.")
                     </CopyOnClick>
                 </PanelMessage>
             }
@@ -1004,7 +1005,9 @@ else
         tab.DisplayName,
         TabIconOf(tab),
         tab is WorkspaceAgent agent ? AgentIndicator(agent) : null,
-        ReferenceEquals(tab, _shown)))];
+        ReferenceEquals(tab, _shown),
+        Renamable: tab is IWorkspaceProcess,
+        UserName: (tab as IWorkspaceProcess)?.UserName))];
 
     private static RenderFragment? TabIconOf(IMainAreaTab tab) => tab switch
     {
@@ -1034,6 +1037,9 @@ else
         TabArrangement.Move(WorkspaceId, _tabs, move.Item.Key, move.Index);
         UpdateTabs();
     }
+
+    private void RenameTab(TabBarRename rename) =>
+        (_tabs.FirstOrDefault(tab => tab.Id == rename.Item.Key) as IWorkspaceProcess)?.Rename(rename.Name);
 
     private Task CloseTabItemAsync(TabBarItem item) =>
         _tabs.FirstOrDefault(tab => tab.Id == item.Key) is { } tab ? CloseTabAsync(tab) : Task.CompletedTask;

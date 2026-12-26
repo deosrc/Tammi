@@ -15,6 +15,7 @@ public sealed class WorkspaceAgent : IWorkspaceProcess
 {
     private readonly Lock _lock = new();
     private volatile string? _sessionProblem;
+    private volatile string? _userName;
     private DateTimeOffset _sessionStartedAt;
     private DateTimeOffset? _sessionCreatedAt;
     private DateTimeOffset? _endedAt;
@@ -44,6 +45,7 @@ public sealed class WorkspaceAgent : IWorkspaceProcess
         _sessionCreatedAt = resumed is null ? startedAt : resumed.CreatedAt;
         _lastTitle = resumed?.LastTitle;
         _recordedTitle = resumed?.LastTitle;
+        _userName = TabNames.Normalize(resumed?.UserName);
         _interrupted = resumed?.Unfinished ?? false;
         Session = new TerminalSession(agent.Session);
         Session.TitleChanged += NoteTitle;
@@ -60,7 +62,15 @@ public sealed class WorkspaceAgent : IWorkspaceProcess
     public string Name { get; }
 
     /// <inheritdoc />
-    public string DisplayName => Session.Title ?? Name;
+    public string DisplayName => _userName ?? Session.Title ?? Name;
+
+    /// <inheritdoc />
+    public string? UserName => _userName;
+
+    /// <summary>
+    /// Raised when <see cref="UserName"/> changes.
+    /// </summary>
+    internal event Action? Renamed;
 
     /// <summary>
     /// The running agent, with its definition, state and Agent Session ID.
@@ -85,6 +95,17 @@ public sealed class WorkspaceAgent : IWorkspaceProcess
 
     /// <inheritdoc />
     public long StartOrder { get; }
+
+    /// <inheritdoc />
+    public void Rename(string? name)
+    {
+        var userName = TabNames.Normalize(name);
+        if (userName != _userName)
+        {
+            _userName = userName;
+            Renamed?.Invoke();
+        }
+    }
 
     /// <summary>
     /// When the agent's current Agent Session was started or resumed: when the agent started, or when it moved to
@@ -178,6 +199,7 @@ public sealed class WorkspaceAgent : IWorkspaceProcess
                     CreatedAt = _sessionCreatedAt,
                     LastEndedAt = _endedAt,
                     Unfinished = Unfinished,
+                    UserName = _userName,
                 };
                 _recordedTitle = _lastTitle;
                 _recordedSession = session;
@@ -204,6 +226,7 @@ public sealed class WorkspaceAgent : IWorkspaceProcess
                     {
                         LastEndedAt = startedAt,
                         LastTitle = _lastTitle,
+                        UserName = _userName,
                         Unfinished = previous.Unfinished && !_interrupted,
                     }
                     : null;

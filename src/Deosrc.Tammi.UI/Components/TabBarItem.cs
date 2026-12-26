@@ -12,6 +12,8 @@ namespace Deosrc.Tammi.UI.Components;
 /// <param name="Icon">The icon before the label.</param>
 /// <param name="Indicator">The status indicator after the label, if the tab has one: a dot, a progress spinner or nothing.</param>
 /// <param name="Active">Whether the tab is the one shown.</param>
+/// <param name="Renamable">Whether the user can rename the tab, from its right-click menu.</param>
+/// <param name="UserName">The name the user has given the tab, if they have, so they can remove it.</param>
 public sealed record TabBarItem(
     string Key,
     string Href,
@@ -19,4 +21,6 @@ public sealed record TabBarItem(
     string? Label = null,
     RenderFragment? Icon = null,
     RenderFragment? Indicator = null,
-    bool Active = false);
+    bool Active = false,
+    bool Renamable = false,
+    string? UserName = null);

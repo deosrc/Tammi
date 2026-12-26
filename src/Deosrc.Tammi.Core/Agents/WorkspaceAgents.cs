@@ -430,6 +430,12 @@ public sealed class WorkspaceAgents(
             _ = RecordTitleLaterAsync(agent, store);
         };
 
+        agent.Renamed += () =>
+        {
+            Changed?.Invoke(agent.WorkspaceId);
+            _ = RecordRenameAsync(agent, store);
+        };
+
         // Raised when the agent's hooks report its session, or that it has moved to another one.
         agent.Agent.SessionIdChanged += changed =>
         {
@@ -479,6 +485,25 @@ public sealed class WorkspaceAgents(
         {
             await RecordSessionAsync(agent, store).ConfigureAwait(false);
         }
+    }
+
+    /// <summary>
+    /// Records the agent's session with the name the user has just given it. An agent that has ended only updates its
+    /// own record: not one that has been forgotten, or resumed since.
+    /// </summary>
+    private async Task RecordRenameAsync(WorkspaceAgent agent, IAgentSessionStore store)
+    {
+        if (agent.HasExited)
+        {
+            var sessions = await store.ListAsync().ConfigureAwait(false);
+            if (!sessions.Any(session => session.Id == agent.Agent.SessionId
+                    && session.LastStartedAt == agent.SessionStartedAt))
+            {
+                return;
+            }
+        }
+
+        await RecordSessionAsync(agent, store).ConfigureAwait(false);
     }
 
     /// <summary>

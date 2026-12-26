@@ -647,6 +647,12 @@ repositories…**, a flow of two steps that reuse the Create Workspace steps for
     `printf '\e]0;My title\a'`). The tab, and an agent's card on the dashboard, in the agents list and on Home, then
     show that title instead of the name, until the program clears it (an empty title). The name stays unique and is
     used for nothing else. Titles are plain text with control characters removed.
+  - The user can rename a terminal's or agent's tab: **Rename…** in its right-click menu edits the name in the tab
+    (Enter or clicking away keeps it, Escape doesn't). The user's name is shown wherever a program's title would be,
+    and the program's titles no longer change it. **Use automatic name** in the same menu, or an empty name, removes
+    it, so the program's title (or else the name) shows again. Names needn't be unique, and are at most 100 characters.
+    An agent's is recorded with its Agent Session, so it has it again when the session is resumed, and the History tab
+    shows it instead of the last title. Terminals aren't restored after a restart, so their names aren't kept.
   - Closing a terminal's tab ends its shell, and shows the next tab (or the previous one, or else the dashboard).
     A terminal whose shell has exited stays, marked as exited, until its tab
     is closed.
