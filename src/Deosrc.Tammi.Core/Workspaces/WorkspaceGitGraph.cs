@@ -56,6 +56,7 @@ public sealed class WorkspaceGitGraph : IMainAreaTab, IDisposable
     private IGitHistoryCursor? _cursor;
     private GitGraphLayout _layout = new();
     private bool _loaded;
+    private CancellationTokenSource? _search;
     private volatile bool _disposed;
     private int _syncing;
 
@@ -401,6 +402,31 @@ public sealed class WorkspaceGitGraph : IMainAreaTab, IDisposable
     public GitSyncException? SyncProblem { get; private set; }
 
     /// <summary>
+    /// What was last searched for, or an empty string if there's no search.
+    /// </summary>
+    public string SearchQuery { get; private set; } = "";
+
+    /// <summary>
+    /// The commits the last search found, newest first. Empty while it's running.
+    /// </summary>
+    public IReadOnlyList<string> SearchMatches { get; private set; } = [];
+
+    /// <summary>
+    /// Which of <see cref="SearchMatches"/> the search is at, or -1 if there are none.
+    /// </summary>
+    public int SearchIndex { get; private set; } = -1;
+
+    /// <summary>
+    /// Whether a search is running.
+    /// </summary>
+    public bool IsSearching { get; private set; }
+
+    /// <summary>
+    /// Why the last search failed, or <see langword="null"/>.
+    /// </summary>
+    public string? SearchProblem { get; private set; }
+
+    /// <summary>
     /// Raised when the graph has been read, or the selection has changed. It can be raised on a background thread.
     /// </summary>
     public event Action? Changed;
@@ -458,6 +484,8 @@ public sealed class WorkspaceGitGraph : IMainAreaTab, IDisposable
         {
             if (scope != Scope)
             {
+                // The matches were found among the other commits.
+                EndSearch();
                 Scope = scope;
                 Reload(0);
                 changed = true;
@@ -516,6 +544,144 @@ public sealed class WorkspaceGitGraph : IMainAreaTab, IDisposable
         SelectedStash = null;
         Select(sha);
     });
+
+    /// <summary>
+    /// Searches the history, as <see cref="IGitRepositoryReader.SearchHistory"/> does, and selects the newest match,
+    /// reading as far as it. If it's not among the commits shown, shows everything, without changing the settings.
+    /// An empty query clears the search, and a search replaces one that's still running.
+    /// </summary>
+    public async Task SearchAsync(string query)
+    {
+        ArgumentNullException.ThrowIfNull(query);
+        EndSearch();
+        query = query.Trim();
+        if (query.Length == 0 || _disposed)
+        {
+            Changed?.Invoke();
+            return;
+        }
+
+        var search = new CancellationTokenSource();
+        _search = search;
+        SearchQuery = query;
+        IsSearching = true;
+        Changed?.Invoke();
+
+        GitSearchResult result;
+        try
+        {
+            // Not through RunAsync: it reads the repository on its own, so the graph can be used while it runs.
+            HistoryOptions options = OptionsFor(Scope);
+            result = await Task.Run(() => _reader.SearchHistory(Path, query, options, search.Token), search.Token)
+                .ConfigureAwait(false);
+        }
+        catch (OperationCanceledException)
+        {
+            return;
+        }
+        catch (Exception ex) when (IsReadError(ex))
+        {
+            if (_search == search)
+            {
+                IsSearching = false;
+                SearchProblem = ex.Message;
+                Changed?.Invoke();
+            }
+
+            return;
+        }
+
+        if (_search != search)
+        {
+            return;
+        }
+
+        if (result.IsOutsideOptions)
+        {
+            await RunAsync(() =>
+            {
+                if (_search == search && Scope != GitGraphScope.Everything)
+                {
+                    Scope = GitGraphScope.Everything;
+                    Reload(0);
+                }
+            }).ConfigureAwait(false);
+        }
+
+        if (_search != search)
+        {
+            return;
+        }
+
+        IsSearching = false;
+        SearchMatches = result.Shas;
+        SearchIndex = result.Shas.Count > 0 ? 0 : -1;
+        Changed?.Invoke();
+        await ShowMatchAsync().ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// Selects the next older match, or the newest after the oldest.
+    /// </summary>
+    public Task NextMatchAsync() => MoveMatchAsync(1);
+
+    /// <summary>
+    /// Selects the next newer match, or the oldest after the newest.
+    /// </summary>
+    public Task PreviousMatchAsync() => MoveMatchAsync(-1);
+
+    /// <summary>
+    /// Forgets the search, stopping it if it's running. The selection stays.
+    /// </summary>
+    public void ClearSearch()
+    {
+        EndSearch();
+        Changed?.Invoke();
+    }
+
+    private Task MoveMatchAsync(int step)
+    {
+        if (SearchMatches.Count == 0)
+        {
+            return Task.CompletedTask;
+        }
+
+        SearchIndex = (SearchIndex + step + SearchMatches.Count) % SearchMatches.Count;
+        Changed?.Invoke();
+        return ShowMatchAsync();
+    }
+
+    private Task ShowMatchAsync() => RunAsync(() =>
+    {
+        // Read here, so that of several moves made while the graph was busy, the last is the one shown.
+        IReadOnlyList<string> matches = SearchMatches;
+        int index = SearchIndex;
+        if (index < 0 || index >= matches.Count)
+        {
+            return;
+        }
+
+        string sha = matches[index];
+        while (_cursor is not null && !IsComplete && !_rows.Exists(row => row.Commit.Sha == sha))
+        {
+            ReadPage(PageSize);
+        }
+
+        ClearDiff();
+        IsWorkingChangesSelected = false;
+        Select(sha);
+    });
+
+    private void EndSearch()
+    {
+        _search?.Cancel();
+        _search = null;
+        SearchQuery = "";
+        SearchMatches = [];
+        SearchIndex = -1;
+        IsSearching = false;
+        SearchProblem = null;
+    }
 
     /// <summary>
     /// Selects a stash, and reads the files it changed.
@@ -1336,6 +1502,7 @@ public sealed class WorkspaceGitGraph : IMainAreaTab, IDisposable
         }
 
         _disposed = true;
+        _search?.Cancel();
         if (_gate.Wait(0))
         {
             CloseCursor();

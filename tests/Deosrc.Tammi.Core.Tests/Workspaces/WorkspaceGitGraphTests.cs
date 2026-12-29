@@ -48,6 +48,79 @@ public sealed class WorkspaceGitGraphTests : IDisposable
     }
 
     [Fact]
+    public async Task SearchAsync_SelectsTheNewestMatch_AndMovesBetweenMatches()
+    {
+        (Workspace workspace, WorkspaceRepository repository) = await CreateWorkspaceAsync();
+        string clone = workspace.GetWorktreePath(repository);
+        await _repos.CommitFileAsync(clone, "a.txt", "a", "Add a thing");
+        await _repos.CommitFileAsync(clone, "b.txt", "b", "Add another thing");
+        WorkspaceGitGraph graph = _graphs.Open(workspace, repository);
+        await graph.LoadAsync();
+
+        await graph.SearchAsync("thing");
+
+        Assert.Equal(2, graph.SearchMatches.Count);
+        Assert.Equal("Add another thing", graph.Selected?.Commit.Subject);
+        Assert.False(graph.IsSearching);
+
+        await graph.NextMatchAsync();
+        Assert.Equal(1, graph.SearchIndex);
+        Assert.Equal("Add a thing", graph.Selected?.Commit.Subject);
+
+        await graph.NextMatchAsync();
+        Assert.Equal("Add another thing", graph.Selected?.Commit.Subject);
+
+        await graph.PreviousMatchAsync();
+        Assert.Equal("Add a thing", graph.Selected?.Commit.Subject);
+
+        graph.ClearSearch();
+        Assert.Empty(graph.SearchMatches);
+        Assert.Equal(-1, graph.SearchIndex);
+        Assert.Equal("Add a thing", graph.Selected?.Commit.Subject);
+    }
+
+    [Fact]
+    public async Task SearchAsync_MatchOnAnotherBranch_ShowsEverythingWithoutSavingTheScope()
+    {
+        (Workspace workspace, WorkspaceRepository repository) = await CreateWorkspaceAsync();
+        string clone = workspace.GetWorktreePath(repository);
+        await _repos.RunAsync(clone, "switch", "-c", "other");
+        await _repos.CommitFileAsync(clone, "other.txt", "other", "On other");
+        await _repos.RunAsync(clone, "switch", "main");
+        WorkspaceGitGraph graph = _graphs.Open(workspace, repository);
+        await graph.LoadAsync();
+
+        await graph.SearchAsync("other");
+
+        Assert.Equal(GitGraphScope.Everything, graph.Scope);
+        Assert.Equal(GitGraphScope.WorkspaceBranch, _settings.Current.Git.GraphScope);
+        Assert.Equal("On other", graph.Selected?.Commit.Subject);
+
+        await graph.SetScopeAsync(GitGraphScope.WorkspaceBranch);
+        Assert.Equal("", graph.SearchQuery);
+        Assert.Empty(graph.SearchMatches);
+    }
+
+    [Fact]
+    public async Task SearchAsync_MatchBeyondTheFirstPage_ReadsAsFarAsIt()
+    {
+        (Workspace workspace, WorkspaceRepository repository) = await CreateWorkspaceAsync();
+        string clone = workspace.GetWorktreePath(repository);
+        for (int i = 0; i < WorkspaceGitGraph.PageSize; i++)
+        {
+            await _repos.RunAsync(clone, "commit", "--allow-empty", "-m", $"Filler {i}");
+        }
+
+        WorkspaceGitGraph graph = _graphs.Open(workspace, repository);
+        await graph.LoadAsync();
+        Assert.False(graph.IsComplete);
+
+        await graph.SearchAsync("Initial commit");
+
+        Assert.Equal("Initial commit", graph.Selected?.Commit.Subject);
+    }
+
+    [Fact]
     public async Task LoadAsync_LabelsCommitsWithTheirBranchesAndTags()
     {
         (Workspace workspace, WorkspaceRepository repository) = await CreateWorkspaceAsync();

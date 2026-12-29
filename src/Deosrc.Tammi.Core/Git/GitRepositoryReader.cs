@@ -8,6 +8,9 @@ namespace Deosrc.Tammi.Core.Git;
 /// </summary>
 public sealed class GitRepositoryReader : IGitRepositoryReader
 {
+    // Git's own shortest abbreviation of a commit id. Fewer digits would match too many commits to mean one.
+    private const int MinSearchShaLength = 4;
+
     private static readonly Lazy<GitLibraryVersion> s_libraryVersion = new(ReadLibraryVersion);
 
     [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
@@ -45,6 +48,114 @@ public sealed class GitRepositoryReader : IGitRepositoryReader
             repository.Dispose();
             throw;
         }
+    }
+
+    /// <inheritdoc />
+    public GitSearchResult SearchHistory(string path, string query, HistoryOptions? options = null, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(query);
+        options ??= new HistoryOptions();
+        query = query.Trim();
+        if (query.Length == 0)
+        {
+            return GitSearchResult.None;
+        }
+
+        using Repository repository = Open(path);
+        var named = new List<(string Name, string Sha)>();
+        foreach (Branch branch in repository.Branches)
+        {
+            if (branch.Reference is DirectReference && branch.Tip is { } tip)
+            {
+                named.Add((branch.FriendlyName, tip.Sha));
+            }
+        }
+
+        foreach (Tag tag in repository.Tags)
+        {
+            if (tag.PeeledTarget is Commit target)
+            {
+                named.Add((tag.FriendlyName, target.Sha));
+            }
+        }
+
+        // What the query names exactly.
+        HashSet<string> exact = [.. named.Where(reference => reference.Name == query).Select(reference => reference.Sha)];
+        bool isHex = query.All(char.IsAsciiHexDigit);
+        if (isHex && query.Length == 40 && repository.Lookup<Commit>(query) is { } commit)
+        {
+            exact.Add(commit.Sha);
+        }
+
+        HashSet<string> partlyNamed =
+        [
+            .. named.Where(reference => reference.Name.Contains(query, StringComparison.OrdinalIgnoreCase))
+                .Select(reference => reference.Sha),
+        ];
+        bool isShaPrefix = isHex && query.Length >= MinSearchShaLength;
+        bool Matches(Commit candidate) =>
+            partlyNamed.Contains(candidate.Sha)
+            || (isShaPrefix && candidate.Sha.StartsWith(query, StringComparison.OrdinalIgnoreCase))
+            || candidate.Message.Contains(query, StringComparison.OrdinalIgnoreCase);
+
+        var (found, matched) = Search(repository, FindStartingPoints(repository, options), exact, Matches, cancellationToken);
+        if (found.Count > 0)
+        {
+            return new GitSearchResult(found, false);
+        }
+
+        // Nothing here, or what's named is elsewhere: look everywhere.
+        if (!options.AllRefs && (exact.Count > 0 || matched.Count == 0))
+        {
+            var everything = options with { AllRefs = true };
+            var (foundAnywhere, matchedAnywhere) = Search(repository, FindStartingPoints(repository, everything), exact, Matches, cancellationToken);
+            if (foundAnywhere.Count > 0)
+            {
+                return new GitSearchResult(foundAnywhere, true);
+            }
+
+            if (matched.Count == 0)
+            {
+                return new GitSearchResult(matchedAnywhere, matchedAnywhere.Count > 0);
+            }
+        }
+
+        return new GitSearchResult(matched, false);
+    }
+
+    // The commits reachable from the starting points that are named exactly, and those that match, in history order.
+    private static (List<string> Exact, List<string> Matched) Search(
+        Repository repository,
+        Commit[] startingPoints,
+        HashSet<string> exact,
+        Func<Commit, bool> matches,
+        CancellationToken cancellationToken)
+    {
+        var found = new List<string>();
+        var matched = new List<string>();
+        if (startingPoints.Length == 0)
+        {
+            return (found, matched);
+        }
+
+        foreach (Commit commit in GitHistoryCursor.Walk(repository, startingPoints))
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            if (exact.Contains(commit.Sha))
+            {
+                found.Add(commit.Sha);
+                if (found.Count == exact.Count)
+                {
+                    break;
+                }
+            }
+            else if (matches(commit))
+            {
+                matched.Add(commit.Sha);
+            }
+        }
+
+        return (found, matched);
     }
 
     /// <inheritdoc />

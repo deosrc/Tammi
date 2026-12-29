@@ -1,0 +1,39 @@
+/* The Find button is in the toolbar's last column, at its end. */
+.git-graph-find {
+    grid-column: 3;
+    justify-self: end;
+}
+
+/* Floats below the toolbar's end, over the list. */
+.git-graph-search {
+    position: absolute;
+    top: calc(100% + var(--spacingVerticalXS));
+    right: var(--spacingHorizontalM);
+    display: flex;
+    align-items: center;
+    gap: var(--spacingHorizontalXS);
+    width: min(420px, calc(100% - 2 * var(--spacingHorizontalM)));
+    padding: var(--spacingVerticalXS) var(--spacingHorizontalS);
+    border: 1px solid var(--colorNeutralStroke2);
+    border-radius: var(--borderRadiusMedium);
+    background: var(--colorNeutralBackground1);
+    box-shadow: var(--shadow8);
+}
+
+.git-graph-search ::deep .git-graph-search-input {
+    flex: 1;
+    min-width: 0;
+}
+
+.git-graph-search-status {
+    flex: none;
+    color: var(--colorNeutralForeground3);
+    font-size: var(--fontSizeBase200);
+    white-space: nowrap;
+}
+
+/* With nothing to say it takes no room, the gap after it included. It isn't hidden, so screen readers still hear what
+   appears in it. */
+.git-graph-search-status:empty {
+    margin-inline-end: calc(-1 * var(--spacingHorizontalXS));
+}

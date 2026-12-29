@@ -25,12 +25,19 @@ internal sealed class GitHistoryCursor : IGitHistoryCursor
             return;
         }
 
-        _commits = repository.Commits.QueryBy(new CommitFilter
+        _commits = Walk(repository, startingPoints).GetEnumerator();
+    }
+
+    /// <summary>
+    /// The commits reachable from the starting points, newest first in topological order: the order the history is read
+    /// and searched in.
+    /// </summary>
+    internal static IEnumerable<Commit> Walk(Repository repository, IReadOnlyList<Commit> startingPoints) =>
+        repository.Commits.QueryBy(new CommitFilter
         {
             IncludeReachableFrom = startingPoints,
             SortBy = CommitSortStrategies.Topological | CommitSortStrategies.Time,
-        }).GetEnumerator();
-    }
+        });
 
     /// <inheritdoc />
     public bool IsComplete { get; private set; }
