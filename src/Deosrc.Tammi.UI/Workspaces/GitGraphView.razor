@@ -50,7 +50,13 @@
                                   OnClick="() => RunStashAsync(Graph.PopStashAsync(Graph.Stashes[0]))">Pop</FluentButton>
                 </div>
             </div>
+            <GitGraphSearch Graph="Graph" OnMatchShown="RevealSelectedAsync" />
         </div>
+
+        @if (Graph.SearchProblem is { } searchProblem)
+        {
+            <PanelMessage OnDismiss="Graph.ClearSearch">Couldn't search. @searchProblem</PanelMessage>
+        }
 
         @* Only a failed fetch, pull or push is shown: the buttons' spinner says one is running. *@
         @if (Graph.SyncProblem is { } syncProblem)
@@ -747,18 +753,20 @@
 
         _shownRows = Graph.Rows;
         _shownStashes = Graph.Stashes;
-        _items = GitGraphItem.Build(
-            _shownRows,
-            _shownStashes,
-            Graph.IsComplete,
-            Graph.LaneCount,
-            MaxLanes - 1,
-            Graph.WorkingChanges is { Count: > 0 } ? Graph.HeadSha : null);
+        _items = BuildItems();
         var start = Math.Min(request.StartIndex, _items.Count);
         var count = Math.Min(request.Count, _items.Count - start);
         var total = Graph.IsComplete ? _items.Count : _items.Count + WorkspaceGitGraph.PageSize;
         return new ItemsProviderResult<GitGraphItem>(_items.Skip(start).Take(count), total);
     }
+
+    private IReadOnlyList<GitGraphItem> BuildItems() => GitGraphItem.Build(
+        Graph.Rows,
+        Graph.Stashes,
+        Graph.IsComplete,
+        Graph.LaneCount,
+        MaxLanes - 1,
+        Graph.WorkingChanges is { Count: > 0 } ? Graph.HeadSha : null);
 
     // A stash's row among the commits: its square in the lane of the commit it was made on, with a dotted line down to
     // that commit, which also runs through the rows between.
@@ -867,6 +875,32 @@
     // Selects a commit that's been read and scrolls the list to it.
     private async Task SelectAndRevealAsync(string sha)
     {
+        if (IndexOf(sha) >= 0)
+        {
+            await Graph.SelectAsync(sha);
+            await RevealAsync(sha);
+        }
+    }
+
+    // Scrolls to the commit a search has selected, once the list has the rows read to find it.
+    private async Task RevealSelectedAsync()
+    {
+        if (_disposed || Graph.Selected is not { } selected)
+        {
+            return;
+        }
+
+        if (_virtualize is not null)
+        {
+            await _virtualize.RefreshDataAsync();
+        }
+
+        StateHasChanged();
+        await RevealAsync(selected.Commit.Sha);
+    }
+
+    private async Task RevealAsync(string sha)
+    {
         var index = IndexOf(sha);
         if (index < 0)
         {
@@ -874,13 +908,12 @@
         }
 
         // The list's rows include the stashes among the commits.
-        var itemIndex = _items.ToList().FindIndex(item => item.Row?.Commit.Sha == sha);
+        var itemIndex = BuildItems().ToList().FindIndex(item => item.Row?.Commit.Sha == sha);
         if (itemIndex >= 0)
         {
             index = itemIndex;
         }
 
-        await Graph.SelectAsync(sha);
         if (_listScript is not null)
         {
             try

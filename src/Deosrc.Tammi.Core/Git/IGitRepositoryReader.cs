@@ -44,6 +44,25 @@ public interface IGitRepositoryReader
     IGitHistoryCursor OpenHistory(string path, HistoryOptions? options = null);
 
     /// <summary>
+    /// Finds commits by their id, the branches and tags on them, or their message. The query is one of:
+    /// <list type="bullet">
+    /// <item>A full commit id, or the exact name of a branch or tag, which finds only the commits it names.</item>
+    /// <item>
+    /// Otherwise any text, which finds the commits whose message (subject or body) contains it, or with a branch or tag
+    /// whose name does, ignoring case. At least 4 hexadecimal digits also find the commits whose ids start with them.
+    /// </item>
+    /// </list>
+    /// The history <paramref name="options"/> asks for is searched. If it has no match, or hasn't got the commit an
+    /// exact query names, every branch and tag is searched instead.
+    /// </summary>
+    /// <param name="path">The repository's working directory.</param>
+    /// <param name="query">What to look for. Spaces around it are ignored, and an empty query finds nothing.</param>
+    /// <param name="options">Which commits to search first. <see cref="HistoryOptions.MaxCount"/> is ignored.</param>
+    /// <param name="cancellationToken">Stops the search.</param>
+    /// <exception cref="GitRepositoryNotFoundException">There's no repository at <paramref name="path"/>.</exception>
+    GitSearchResult SearchHistory(string path, string query, HistoryOptions? options = null, CancellationToken cancellationToken = default);
+
+    /// <summary>
     /// Reads the HEAD, branches and tags of the repository at <paramref name="path"/>.
     /// </summary>
     /// <param name="path">The repository's working directory.</param>

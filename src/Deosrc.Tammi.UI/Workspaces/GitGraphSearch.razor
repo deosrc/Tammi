@@ -1,0 +1,139 @@
+@using Deosrc.Tammi.Core.Workspaces
+@using Deosrc.Tammi.UI.Components
+@* The git graph's search: a Find button at the end of its toolbar, and the panel it opens below, with what to look for,
+   which match is shown, and the buttons to move between matches. Enter searches, then moves to the next match, and
+   Shift+Enter to the previous one. Escape closes. The panel isn't a FluentPopover, which would close on a click in the
+   list, and it has to stay while the matches are looked at. *@
+
+<div class="git-graph-find">
+    <FluentButton Class="git-graph-find-toggle" Title="Find commits"
+                  Appearance="@(_open ? ButtonAppearance.Default : ButtonAppearance.Subtle)"
+                  IconStart="@(new Icons.Regular.Size20.Search())" aria-expanded="@(_open ? "true" : "false")"
+                  OnClick="Toggle">Find</FluentButton>
+    @if (_open)
+    {
+        <div class="git-graph-search" role="search" @onkeydown="OnPanelKeyDown">
+            @* Only once what's typed has been searched for. *@
+            <span class="git-graph-search-status" role="status">
+                @if (IsCurrent && Graph.IsSearching)
+                {
+                    <FluentSpinner Size="SpinnerSize.Tiny" aria-label="Searching" />
+                }
+                else if (IsCurrent && Graph.SearchProblem is null)
+                {
+                    @(Graph.SearchMatches.Count == 0 ? "No matches" : $"{Graph.SearchIndex + 1} of {Graph.SearchMatches.Count}")
+                }
+            </span>
+            <AutofocusTextInput Class="git-graph-search-input" TextInputType="TextInputType.Search"
+                                aria-label="Search commits" AutoComplete="off" Spellcheck="false" Immediate="true"
+                                Width="100%" Autofocus="@_focus" Placeholder="Hash, branch, tag or message"
+                                title="Search by commit hash, branch or tag, or message"
+                                Value="@_query" ValueChanged="OnQueryChanged" @onkeydown="OnKeyDownAsync" />
+            <FluentButton Appearance="ButtonAppearance.Subtle" IconOnly="true" Title="Previous (newer) match"
+                          IconStart="@(new Icons.Regular.Size20.ChevronUp())" Disabled="@(!CanMove)"
+                          OnClick="() => MoveAsync(Graph.PreviousMatchAsync)" />
+            <FluentButton Appearance="ButtonAppearance.Subtle" IconOnly="true" Title="Next (older) match"
+                          IconStart="@(new Icons.Regular.Size20.ChevronDown())" Disabled="@(!CanMove)"
+                          OnClick="() => MoveAsync(Graph.NextMatchAsync)" />
+        </div>
+    }
+</div>
+
+@code {
+    private WorkspaceGitGraph? _graph;
+    private string _query = "";
+    private bool _open;
+    // Only when the button opens the panel, so showing a graph with a search doesn't take the focus.
+    private bool _focus;
+
+    [Parameter, EditorRequired]
+    public WorkspaceGitGraph Graph { get; set; } = null!;
+
+    /// <summary>
+    /// Raised when a match has been selected, so the list can scroll to it.
+    /// </summary>
+    [Parameter]
+    public EventCallback OnMatchShown { get; set; }
+
+    // Whether the graph's search is for what's typed.
+    private bool IsCurrent => Graph.SearchQuery.Length > 0 && Graph.SearchQuery == _query.Trim();
+
+    private bool CanMove => IsCurrent && Graph.SearchMatches.Count > 1;
+
+    protected override void OnParametersSet()
+    {
+        // The view shows one graph after another, and each keeps its own search.
+        if (!ReferenceEquals(_graph, Graph))
+        {
+            _graph = Graph;
+            _query = Graph.SearchQuery;
+            _open = _query.Length > 0;
+            _focus = false;
+        }
+    }
+
+    private void Toggle()
+    {
+        if (_open)
+        {
+            Close();
+        }
+        else
+        {
+            _open = _focus = true;
+        }
+    }
+
+    // Closing ends the search. The selection stays.
+    private void Close()
+    {
+        _open = false;
+        OnQueryChanged("");
+    }
+
+    private void OnPanelKeyDown(KeyboardEventArgs e)
+    {
+        if (e.Key == "Escape")
+        {
+            Close();
+        }
+    }
+
+    private void OnQueryChanged(string? query)
+    {
+        _query = query ?? "";
+
+        // Emptied, e.g. with the input's clear button.
+        if (_query.Length == 0)
+        {
+            Graph.ClearSearch();
+        }
+    }
+
+    private async Task OnKeyDownAsync(KeyboardEventArgs e)
+    {
+        if (e.Key == "Enter")
+        {
+            if (!IsCurrent)
+            {
+                await MoveAsync(() => Graph.SearchAsync(_query));
+            }
+            else
+            {
+                await MoveAsync(e.ShiftKey ? Graph.PreviousMatchAsync : Graph.NextMatchAsync);
+            }
+        }
+    }
+
+    private async Task MoveAsync(Func<Task> move)
+    {
+        var graph = Graph;
+        await move();
+
+        // Not if another graph is shown by now.
+        if (ReferenceEquals(graph, Graph) && graph.SearchMatches.Count > 0)
+        {
+            await OnMatchShown.InvokeAsync();
+        }
+    }
+}

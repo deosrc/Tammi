@@ -508,6 +508,20 @@ repositories…**, a flow of two steps that reuse the Create Workspace steps for
   - A toggle chooses which commits it shows: **Workspace branch** (HEAD, the workspace branch, its upstream and its
     merge target; HEAD and its branch's upstream for a submodule) or **Everything** (every local and remote-tracking
     branch and tag). It starts as Settings → Git says, which defaults to the workspace branch.
+  - **Search:** a **Find** button at the end of the toolbar opens a search box below it, over the list, which finds
+    commits by their id, the branches and tags on them, or their message. Enter searches. Pressing the button again,
+    or Escape, closes it.
+    - A full commit id, or the exact name of a branch or tag (matching case), goes directly to its commit.
+    - Any other text finds the commits whose message (subject or body) contains it, or with a branch or tag whose name
+      does, ignoring case. At least 4 hexadecimal digits also find the commits whose ids start with them. Stashes and
+      working changes aren't searched.
+    - The newest match (the first in the graph's order) is selected and scrolled to, reading as much more of the
+      history as that takes. The box says which match of how many it is, and its **Previous** and **Next** buttons (or
+      Shift+Enter and Enter) select the newer and older ones, wrapping around. Closing the box clears the search,
+      keeping the selection, as does changing which commits are shown.
+    - The commits shown are searched first. If none match, or they don't include the commit an exact query names,
+      every branch and tag is searched, and finding it there switches the graph to **Everything**. That switch isn't
+      saved as the setting.
   - **Branches:** right-clicking a commit opens a menu that can create a branch on it (named in a prompt, and
     checked out or not). For each local branch on the commit, the menu can check it out, merge it into the
     checked out branch ("Merge"), rebase the checked out branch onto it ("Rebase", both only for a branch that isn't
