@@ -3,6 +3,7 @@ using Microsoft.Extensions.Logging.Abstractions;
 using Deosrc.Tammi.Core.Git;
 using Deosrc.Tammi.Core.Platform;
 using Deosrc.Tammi.Core.Settings;
+using Deosrc.Tammi.Core.Workspaces;
 
 namespace Deosrc.Tammi.Core.Catalogue;
 
@@ -23,7 +24,8 @@ public sealed class RepositoryCloner(
     IGitCli git,
     ISettingsStore settingsStore,
     IRepositoryCatalogue catalogue,
-    ILogger<RepositoryCloner>? logger = null)
+    ILogger<RepositoryCloner>? logger = null,
+    FoldersInUse? foldersInUse = null)
 {
     private readonly ILogger _logger = logger ?? NullLogger<RepositoryCloner>.Instance;
 
@@ -171,6 +173,10 @@ public sealed class RepositoryCloner(
         string path = FileSystemPaths.Normalize(request.Path);
         string parent = Path.GetDirectoryName(path)!;
         cancellationToken.ThrowIfCancellationRequested();
+
+        // It isn't known until it's added to the catalogue, so it mustn't be taken for an orphaned folder before then.
+        // A new parent folder is claimed with it, as holding it.
+        using var claim = foldersInUse?.Claim(path);
 
         List<string> createdFolders;
         try

@@ -4,6 +4,7 @@
 @inject WorkspaceAgents Agents
 @inject WorkspaceTabCloser TabCloser
 @inject UsageTabState UsageTabState
+@inject OrphanedWorkspacesTabState OrphanedTabState
 @inject Deosrc.Tammi.UI.Workspaces.EditWorkspaceSessions EditSessions
 @inject NewWorkspaceTabState NewWorkspaceTabState
 @inject WorkspaceGitGraphs GitGraphs
@@ -56,6 +57,7 @@
         WorkspaceTabs.Changed += OnTabsChanged;
         Agents.Changed += OnAgentsChanged;
         UsageTabState.Changed += OnTabsChanged;
+        OrphanedTabState.Changed += OnTabsChanged;
         NewWorkspaceTabState.Changed += OnTabsChanged;
         EditSessions.Changed += OnTabsChanged;
         GitGraphs.Changed += OnGraphsChanged;
@@ -67,6 +69,7 @@
         WorkspaceTabs.Changed -= OnTabsChanged;
         Agents.Changed -= OnAgentsChanged;
         UsageTabState.Changed -= OnTabsChanged;
+        OrphanedTabState.Changed -= OnTabsChanged;
         NewWorkspaceTabState.Changed -= OnTabsChanged;
         EditSessions.Changed -= OnTabsChanged;
         GitGraphs.Changed -= OnGraphsChanged;
@@ -138,6 +141,11 @@
                     items.Add(new(key, AppRoutes.Usage, "AI Usage", "AI Usage", IconOf(new Icons.Regular.Size16.Bot()),
                         Active: IsCurrent(AppRoutes.Usage)));
                 }
+                else if (key == MainTabOrder.OrphanedWorkspacesKey)
+                {
+                    items.Add(new(key, AppRoutes.OrphanedWorkspaces, "Orphaned Workspaces", "Orphaned Workspaces",
+                        IconOf(new Icons.Regular.Size16.Warning()), Active: IsCurrent(AppRoutes.OrphanedWorkspaces)));
+                }
             }
 
             return items;
@@ -164,6 +172,10 @@
         else if (item.Key == MainTabOrder.UsageKey)
         {
             CloseUsage();
+        }
+        else if (item.Key == MainTabOrder.OrphanedWorkspacesKey)
+        {
+            CloseOrphanedWorkspaces();
         }
     }
 
@@ -211,6 +223,7 @@
             .Concat(GitGraphs.StandaloneGraphs().Select(graph => MainTabOrder.RepositoryKey(graph.Path)))
             .Concat(NewWorkspaceTabState.IsOpen ? [MainTabOrder.NewWorkspaceKey] : [])
             .Concat(UsageTabState.IsOpen ? [MainTabOrder.UsageKey] : [])
+            .Concat(OrphanedTabState.IsOpen ? [MainTabOrder.OrphanedWorkspacesKey] : [])
             .ToList();
         return TabOrder.Sync(open);
     }
@@ -245,6 +258,16 @@
     {
         var wasShown = IsCurrent(AppRoutes.Usage);
         UsageTabState.Close();
+        if (wasShown)
+        {
+            Navigation.NavigateTo(AppRoutes.Home);
+        }
+    }
+
+    private void CloseOrphanedWorkspaces()
+    {
+        var wasShown = IsCurrent(AppRoutes.OrphanedWorkspaces);
+        OrphanedTabState.Close();
         if (wasShown)
         {
             Navigation.NavigateTo(AppRoutes.Home);

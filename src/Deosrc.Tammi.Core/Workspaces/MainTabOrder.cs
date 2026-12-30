@@ -17,6 +17,11 @@ public sealed class MainTabOrder
     /// </summary>
     public const string UsageKey = "usage";
 
+    /// <summary>
+    /// The key of the Orphaned Workspaces tab.
+    /// </summary>
+    public const string OrphanedWorkspacesKey = "orphaned-workspaces";
+
     private const string WorkspacePrefix = "workspace:";
     private const string GraphPrefix = "git:";
 

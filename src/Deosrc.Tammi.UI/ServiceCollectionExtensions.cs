@@ -106,6 +106,7 @@ public static class ServiceCollectionExtensions
             services.GetRequiredService<ISettingsStore>(),
             services.GetRequiredService<ILogger<AppUpdater>>()));
         services.AddSingleton<UsageTabState>();
+        services.AddSingleton<OrphanedWorkspacesTabState>();
         services.AddSingleton<NewWorkspaceTabState>();
         services.AddSingleton<EditWorkspaceSessions>();
         services.AddSingleton<VisualiserFeed>();
@@ -139,6 +140,8 @@ public static class ServiceCollectionExtensions
             services.GetRequiredService<TimeProvider>()));
         services.AddSingleton<HomeGitStatus>();
         services.AddSingleton<WorkspaceDeleter>();
+        services.AddSingleton<FoldersInUse>();
+        services.AddSingleton<OrphanedWorkspaces>();
         services.AddSingleton<WorkspaceCreator>();
         services.AddSingleton<WorkspaceEditor>();
         services.AddSingleton<IRepositoryCatalogue, RepositoryCatalogue>();
