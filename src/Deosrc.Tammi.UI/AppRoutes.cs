@@ -83,6 +83,11 @@ public static class AppRoutes
     public const string Usage = "usage";
 
     /// <summary>
+    /// The page for deleting orphaned folders, which has its own tab.
+    /// </summary>
+    public const string OrphanedWorkspaces = "orphaned-workspaces";
+
+    /// <summary>
     /// The settings sections, in the order they're listed. <see cref="Settings"/> shows the first one.
     /// </summary>
     public static IReadOnlyList<SettingsSection> SettingsSections { get; } =

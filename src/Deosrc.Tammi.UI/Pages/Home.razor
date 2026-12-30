@@ -13,6 +13,7 @@
 @inject WorkspaceAgents Agents
 @inject ISettingsStore SettingsStore
 @inject IntegrationRegistry Registry
+@inject Deosrc.Tammi.Core.Workspaces.OrphanedWorkspaces Orphans
 
 <div class="page">
     <div class="page-header">
@@ -102,6 +103,21 @@
         <FluentMessageBar Intent="MessageBarIntent.Error" Layout="MessageBarLayout.MultiLine" AllowDismiss="false">
             <CopyOnClick>@_indexProblem</CopyOnClick>
         </FluentMessageBar>
+    }
+
+    @if (_orphanCount > 0)
+    {
+        <PanelMessage Intent="MessageBarIntent.Warning">
+            <ChildContent>
+                <CopyOnClick>
+                    @(_orphanCount == 1 ? "1 folder" : $"{_orphanCount} folders") in your workspaces folder
+                    @(_orphanCount == 1 ? "isn't" : "aren't") in Tammi.
+                </CopyOnClick>
+            </ChildContent>
+            <Actions>
+                <FluentButton Size="ButtonSize.Small" OnClick="ReviewOrphans">Review</FluentButton>
+            </Actions>
+        </PanelMessage>
     }
 
     @if (_workspaces is null)
@@ -253,6 +269,7 @@
     private string? _settingsError;
     private IDisposable? _observing;
     private string? _indexProblem;
+    private int _orphanCount;
     private readonly CancellationTokenSource _disposed = new();
 
     // Counts loads, so a slow load that finishes after a newer one doesn't replace its result.
@@ -299,8 +316,27 @@
         {
             _workspaces = workspaces;
             _indexProblem = WorkspaceStore.IndexProblem;
+            // Not waited for, so it doesn't hold up the workspaces.
+            _ = FindOrphansAsync();
         }
     }
+
+    private async Task FindOrphansAsync()
+    {
+        try
+        {
+            var orphans = await Orphans.FindAsync(_disposed.Token);
+            _orphanCount = orphans.Count;
+        }
+        catch (OperationCanceledException)
+        {
+            return;
+        }
+
+        OnGitStatusChanged();
+    }
+
+    private void ReviewOrphans() => Navigation.NavigateTo(AppRoutes.OrphanedWorkspaces);
 
     private IEnumerable<Core.Workspaces.Workspace> AvailableWorkspaces() =>
         _workspaces?.Select(listing => listing.Workspace).OfType<Core.Workspaces.Workspace>() ?? [];
@@ -333,6 +369,8 @@
                 }
 
                 await Task.Delay(SettingsStore.Current.Git.StatusRefreshInterval, cancellationToken);
+                // Folders can be added or removed outside Tammi.
+                await FindOrphansAsync();
             }
         }
         catch (OperationCanceledException)

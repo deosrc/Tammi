@@ -1,0 +1,218 @@
+@page "/orphaned-workspaces"
+@implements IDisposable
+@using Deosrc.Tammi.Core.Settings
+@using Deosrc.Tammi.Core.Workspaces
+@inject Deosrc.Tammi.Core.Workspaces.OrphanedWorkspaces Orphans
+@inject ISettingsStore SettingsStore
+@inject Deosrc.Tammi.UI.Layout.OrphanedWorkspacesTabState TabState
+
+<div class="page">
+    <h1>Orphaned Workspaces</h1>
+
+    <div class="delete-workspace">
+        <p>
+            These folders in <span class="selectable">@SettingsStore.Current.General.DefaultWorkspaceParentFolder</span>
+            aren't in Tammi.
+        </p>
+
+        @if (_failures.Count > 0)
+        {
+            <FluentMessageBar Intent="MessageBarIntent.Error" Layout="MessageBarLayout.MultiLine" AllowDismiss="false"
+                              Title="Some folders couldn't be deleted">
+                @foreach (var failure in _failures)
+                {
+                    <CopyOnClick Block="true">@Name(failure.Path): @failure.Error</CopyOnClick>
+                }
+            </FluentMessageBar>
+        }
+        @if (_error is not null)
+        {
+            <FluentMessageBar Intent="MessageBarIntent.Error" Layout="MessageBarLayout.MultiLine" AllowDismiss="false">
+                <CopyOnClick>@_error</CopyOnClick>
+            </FluentMessageBar>
+        }
+
+        @if (_busy is not null)
+        {
+            <p class="placeholder">
+                <FluentSpinner Size="SpinnerSize.Small" aria-label="@_busy" />
+                @_busy…
+            </p>
+        }
+        else if (_plans is not null)
+        {
+            <p>
+                Deleting @(_plans.Count == 1 ? "this folder" : $"these {_plans.Count} folders") removes everything in
+                @(_plans.Count == 1 ? "it" : "them"). It can't be undone. Worktrees are removed from their local
+                repositories, keeping their branches.
+            </p>
+            <ul class="settings-list">
+                @foreach (var plan in _plans)
+                {
+                    <CardListItem @key="plan.Path">
+                        <span class="task-choice-text">
+                            <span class="settings-list-path selectable">@plan.Path</span>
+                            @foreach (var worktree in plan.Worktrees.Where(worktree => worktree.NeedsConfirmation))
+                            {
+                                <span class="orphaned-folder-work">
+                                    @Relative(plan, worktree.Path): @WorktreeDeletionText.Describe(worktree)
+                                </span>
+                            }
+                            @foreach (var clone in plan.Clones)
+                            {
+                                <span class="orphaned-folder-work">
+                                    @Relative(plan, clone): cloned repository, deleted with its branches and stashes
+                                </span>
+                            }
+                        </span>
+                    </CardListItem>
+                }
+            </ul>
+            @if (CouldLoseWork)
+            {
+                <FluentMessageBar Intent="MessageBarIntent.Warning" Layout="MessageBarLayout.MultiLine" AllowDismiss="false">
+                    <CopyOnClick>Git work listed above may be lost.</CopyOnClick>
+                </FluentMessageBar>
+            }
+            <div class="workspace-details-actions">
+                <FluentButton Class="danger-button" Appearance="ButtonAppearance.Primary" OnClick="DeleteAsync">
+                    @(CouldLoseWork ? "Delete and lose this work" : "Delete")
+                </FluentButton>
+                <FluentButton OnClick="() => _plans = null">Cancel</FluentButton>
+            </div>
+        }
+        else if (_folders is { Count: 0 })
+        {
+            <p class="placeholder">There are no orphaned folders.</p>
+        }
+        else if (_folders is not null)
+        {
+            @* The whole card toggles a folder, so the checkbox ignores the mouse, which reaches the card instead. *@
+            <ul class="task-list">
+                @foreach (var folder in _folders)
+                {
+                    var selected = _selected.Contains(folder);
+                    <CardListItem @key="folder" Chosen="selected" OnClick="() => Select(folder, !selected)">
+                        <FluentCheckbox Class="task-checkbox" Value="selected"
+                                        ValueChanged="chosen => Select(folder, chosen)">
+                            <span class="task-choice-text">
+                                <span class="settings-list-path">@Name(folder)</span>
+                                <span class="settings-list-status" title="@folder">@folder</span>
+                            </span>
+                        </FluentCheckbox>
+                    </CardListItem>
+                }
+            </ul>
+            <div class="workspace-details-actions">
+                <FluentButton Class="danger-button" Appearance="ButtonAppearance.Primary" Disabled="@(_selected.Count == 0)"
+                              OnClick="PlanAsync">
+                    Delete selected…
+                </FluentButton>
+            </div>
+        }
+    </div>
+</div>
+
+@code {
+    private readonly CancellationTokenSource _disposed = new();
+    private readonly HashSet<string> _selected = [];
+    private IReadOnlyList<string>? _folders;
+    private IReadOnlyList<OrphanedFolderPlan>? _plans;
+    private IReadOnlyList<OrphanedFolderDeletionResult> _failures = [];
+    private string? _busy = "Looking for orphaned folders";
+    private string? _error;
+
+    private bool CouldLoseWork => _plans?.Any(plan => plan.CouldLoseWork) == true;
+
+    protected override Task OnInitializedAsync()
+    {
+        // Also covers arriving here by address rather than from Home.
+        TabState.Open();
+        return RunAsync("Looking for orphaned folders", FindAsync);
+    }
+
+    public void Dispose()
+    {
+        _disposed.Cancel();
+        _disposed.Dispose();
+    }
+
+    private async Task FindAsync()
+    {
+        _folders = await Orphans.FindAsync(_disposed.Token);
+        _selected.IntersectWith(_folders);
+    }
+
+    private Task PlanAsync()
+    {
+        _failures = [];
+        return RunAsync("Checking for work that would be lost", async () =>
+        {
+            var plans = await Orphans.PlanAsync(_selected, _disposed.Token);
+            if (plans.Count == 0)
+            {
+                await FindAsync();
+                return;
+            }
+
+            _plans = plans;
+        });
+    }
+
+    private Task DeleteAsync()
+    {
+        var plans = _plans!;
+        _plans = null;
+        return RunAsync("Deleting", async () =>
+        {
+            // Not cancelled if the page is left, so it doesn't stop half-way.
+            var results = await Orphans.DeleteAsync(plans, CancellationToken.None);
+            _failures = [.. results.Where(result => !result.Succeeded)];
+            _selected.Clear();
+            await FindAsync();
+        });
+    }
+
+    private async Task RunAsync(string busy, Func<Task> action)
+    {
+        _busy = busy;
+        _error = null;
+        try
+        {
+            await action();
+        }
+        catch (OperationCanceledException)
+        {
+            return;
+        }
+        catch (ObjectDisposedException)
+        {
+            // The page was left while deleting.
+            return;
+        }
+        catch (Exception ex)
+        {
+            _error = ex.Message;
+        }
+
+        _busy = null;
+    }
+
+    private void Select(string folder, bool selected)
+    {
+        if (selected)
+        {
+            _selected.Add(folder);
+        }
+        else
+        {
+            _selected.Remove(folder);
+        }
+    }
+
+    private static string Name(string folder) => System.IO.Path.GetFileName(folder);
+
+    // A path in a folder, from the folder's name.
+    private static string Relative(OrphanedFolderPlan plan, string path) =>
+        System.IO.Path.GetRelativePath(System.IO.Path.GetDirectoryName(plan.Path)!, path);
+}

@@ -31,6 +31,7 @@ with a view of their git state, AI agents working on the tasks, and shortcuts in
 | **Summary Note** | A note of one line about a workspace, shown on its card on Home (see [Workspace notes](#workspace-view-tab)). |
 | **Detail Note** | A longer note about a workspace, in markdown, shown on its dashboard. |
 | **Workspace Folder** | The workspace's location on disk: `<parent folder>/<folder name>`. |
+| **Orphaned Workspace** | A folder in the default workspaces folder that Tammi doesn't know, e.g. left by a workspace removed from the list (see [Orphaned Workspaces](#orphaned-workspaces-tab)). |
 | **Repository** | A git repository that can be added to a workspace. |
 | **Repository Catalogue** | The app-level list of known repositories, collected from all repository sources. |
 | **Repository Source** | Where catalogue entries come from: an integration (e.g. GitHub), a local repository added manually, or a **Monitored Folder**. |
@@ -425,6 +426,21 @@ repositories…**, a flow of two steps that reuse the Create Workspace steps for
   second copy shows the running copy's window (restoring it if it's minimised) and exits. If the running copy can't be
   reached, it tells the user Tammi is already running instead.
 - Starts the Create Workspace flow.
+
+### Orphaned Workspaces (tab)
+
+- **Getting there:** only from a warning on Home, shown while there are orphaned folders, whose **Review** button opens
+  the tab. Home looks for them when it's shown, when the list of workspaces changes, and with each status refresh. The
+  tab isn't reopened after a restart.
+- **What's listed:** the folders directly in the default workspaces folder (Settings → General) that Tammi doesn't know.
+  Left out are hidden folders, links, and folders that are or hold a listed workspace, the local repository of one of its
+  worktrees, a Monitored Folder, a manually added local repository, a repository found in a Monitored Folder, a folder
+  Tammi is creating or cloning into, or Tammi's data. Nothing is listed while the list of workspaces can't be read.
+- **Deleting:** the user selects folders and chooses **Delete selected…**, which lists them for confirmation, with the
+  git work that would be lost: worktrees with uncommitted changes or unpushed commits (or that can't be checked), and
+  repositories cloned there. Only the folder itself and the folders directly in it are checked. Worktrees are removed
+  from their local repositories, keeping their branches. Deleting a folder stops if it has become known to Tammi, or has
+  new entries or changes since it was checked.
 
 ### Workspace View (tab)
 

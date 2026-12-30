@@ -570,6 +570,13 @@ fluent-link {
   margin-bottom: var(--space-3);
 }
 
+/* Git work an orphaned folder would lose, under its path. It wraps, as it can be long. */
+.orphaned-folder-work {
+  font-size: var(--font-size-small);
+  color: var(--color-text-muted);
+  overflow-wrap: anywhere;
+}
+
 /* ---------------------------------------------------------------------------------------------------------------
    Create Workspace flow: numbered steps above the current step, with Back and Next below it
    --------------------------------------------------------------------------------------------------------------- */

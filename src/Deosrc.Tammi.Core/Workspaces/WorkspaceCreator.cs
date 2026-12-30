@@ -18,7 +18,8 @@ namespace Deosrc.Tammi.Core.Workspaces;
 public sealed class WorkspaceCreator(
     IWorkspaceStore store,
     IGitWorktreeService worktrees,
-    ILogger<WorkspaceCreator>? logger = null)
+    ILogger<WorkspaceCreator>? logger = null,
+    FoldersInUse? foldersInUse = null)
 {
     private readonly ILogger _logger = logger ?? NullLogger<WorkspaceCreator>.Instance;
     private readonly WorkspaceWorktreeSteps _steps = new(worktrees, logger ?? NullLogger<WorkspaceCreator>.Instance);
@@ -112,6 +113,8 @@ public sealed class WorkspaceCreator(
             request.BranchName);
         var created = new CreatedItems(request.Folder);
         var warnings = new List<string>();
+        // It isn't listed until it's saved, so it mustn't be taken for an orphaned folder before then.
+        using var claim = foldersInUse?.Claim(request.Folder);
         try
         {
             Report("Creating the Workspace Folder…");
